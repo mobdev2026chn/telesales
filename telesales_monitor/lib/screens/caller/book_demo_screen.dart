@@ -775,7 +775,7 @@ class _BookDemoScreenState extends State<BookDemoScreen> {
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(
-              'Offline: booked and blocked slots may be out of date.',
+              'Offline:  booked and blocked slots may be out of date.',
               style: AppTheme.body(size: 11, color: AppTheme.redMissed),
             ),
           ),
