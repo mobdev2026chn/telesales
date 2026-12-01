@@ -59,7 +59,7 @@ export const PERIOD_OPTIONS = [
   { value: 'week', label: 'Week' },
   { value: 'month', label: 'Month' },
 ];
-export const PERIOD_LABEL = { today: 'TODAY', week: 'THIS WEEK', month: 'THIS MONTH' };
+export const PERIOD_LABEL = { today: 'TODAY', week: 'THIS WEEK', month: 'LAST 30 DAYS' };
 
 // Call Log / Call Recordings date ranges (days back from today, India time)
 export const CALL_RANGE_DAYS = { today: 0, '7d': 6, '30d': 29, '90d': 89 };

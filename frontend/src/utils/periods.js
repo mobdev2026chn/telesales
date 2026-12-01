@@ -17,7 +17,7 @@ export function periodRange(period, date) {
   const today = istDateStr(new Date());
   let from = istMidnight(today);
   if (period === 'week') from = weekStart(today);
-  else if (period === 'month') from = istMidnight(`${today.slice(0, 8)}01`);
+  else if (period === 'month') from = istMidnight(istDaysAgoStr(29));
   return { from, to: new Date() };
 }
 
@@ -30,28 +30,24 @@ export function funnelRange(period, date) {
   const today = istDateStr(new Date());
   let start = istMidnight(today);
   if (period === 'week') start = weekStart(today);
-  else if (period === 'month') start = istMidnight(today.slice(0, 8) + '01');
+  else if (period === 'month') start = istMidnight(istDaysAgoStr(29));
   return { start, end: null };
 }
 
-// [start, end) of the whole period including the rest of it (today / this week / this month / one
+// [start, end) of the whole period including the rest of it (today / this week / last 30 days / one
 // date), for things scheduled ahead such as demo bookings
 export function periodWindow(period, date) {
   const { start, end } = funnelRange(period, date);
   if (end) return { start, end };
-  if (period === 'month') {
-    const [y, m] = istDateStr(new Date()).split('-').map(Number);
-    return { start, end: istMidnight(new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10)) };
-  }
-  const days = period === 'week' ? 7 : 1;
+  const days = period === 'month' ? 30 : (period === 'week' ? 7 : 1);
   return { start, end: new Date(start.getTime() + days * 24 * 3600 * 1000) };
 }
 
 // Days in the selected period (India time), so WEEK / MONTH compare against daily target × days
 export function periodTargetDays(period, customDate) {
   if (customDate || !['week', 'month'].includes(period)) return 1;
+  if (period === 'month') return 30;
   const today = istDateStr(new Date());
-  if (period === 'month') return Number(today.slice(8, 10));
   const [y, mo, d] = today.split('-').map(Number);
   return ((new Date(Date.UTC(y, mo - 1, d)).getUTCDay() + 6) % 7) + 1;
 }

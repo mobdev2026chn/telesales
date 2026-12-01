@@ -52,7 +52,7 @@ function getPeriodRange({ period, timeFilter, date, startDate, endDate } = {}, n
     return { $gte: istMidnight(today.y, today.m, today.d - daysSinceMonday), $lt: tomorrow };
   }
   if (period === 'month' || tf === '2' || tf === 'month') {
-    return { $gte: istMidnight(today.y, today.m, 1), $lt: tomorrow };
+    return { $gte: istMidnight(today.y, today.m, today.d - 29), $lt: tomorrow };
   }
   return null;
 }
