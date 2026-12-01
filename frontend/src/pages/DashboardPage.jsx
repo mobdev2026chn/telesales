@@ -693,5 +693,3 @@ function TeamPerformance({ server, failed, error, usersError, callers, typeFilte
     </div>
   );
 }
-
-
