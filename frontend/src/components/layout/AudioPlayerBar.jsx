@@ -1,7 +1,7 @@
 // DOCKED BOTTOM AUDIO PLAYER BAR (driven by utils/audioController)
 import { useCallback, useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
-import { Button, Tooltip } from '../../assets/antd';
+import { Button, Popover, Tooltip } from '../../assets/antd';
 import {
   audioCtlStep, audioCtlToggle, closeBottomAudioBar, currentAudioEl, onAnyAudioPlay, registerDock, seekCurrentAudio, syncAudioControls,
 } from '../../utils/audioController';
@@ -15,19 +15,25 @@ function fmtTime(sec) {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
+
 export default function AudioPlayerBar() {
   const audio = useSelector(s => s.ui.audio);
   const dockRef = useCallback((el) => { if (el) registerDock(el); }, []);
   const [time, setTime] = useState({ current: 0, duration: 0 });
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const [speedOpen, setSpeedOpen] = useState(false);
 
   useEffect(() => {
     const el = currentAudioEl();
     if (!audio.visible || !el) return undefined;
     el.volume = volume;
     el.muted = muted;
+    el.playbackRate = speed;
     const sync = () => {
+      if (el.playbackRate !== speed) el.playbackRate = speed;
       setTime({
         current: Number.isFinite(el.currentTime) ? el.currentTime : 0,
         duration: Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0,
@@ -44,7 +50,7 @@ export default function AudioPlayerBar() {
       el.removeEventListener('durationchange', sync);
       el.removeEventListener('ended', sync);
     };
-  }, [audio.visible, audio.title, audio.idx, audio.playing, volume, muted]);
+  }, [audio.visible, audio.title, audio.idx, audio.playing, volume, muted, speed]);
 
   const pct = time.duration > 0 ? Math.min(100, Math.max(0, (time.current / time.duration) * 100)) : 0;
   const volPct = (muted ? 0 : volume) * 100;
@@ -69,6 +75,12 @@ export default function AudioPlayerBar() {
     setVolume(nextVol);
     const el = currentAudioEl();
     if (el) { el.muted = nextMuted; el.volume = nextVol; }
+  };
+  const onSpeedSelect = (rate) => {
+    setSpeed(rate);
+    setSpeedOpen(false);
+    const el = currentAudioEl();
+    if (el) el.playbackRate = rate;
   };
 
   return (
@@ -120,6 +132,34 @@ export default function AudioPlayerBar() {
           style={{ background: `linear-gradient(to right, var(--ds-green-500) ${volPct}%, rgba(255, 255, 255, 0.22) ${volPct}%)` }}
         />
       </div>
+      <Popover
+        open={speedOpen}
+        onOpenChange={setSpeedOpen}
+        trigger="click"
+        placement="top"
+        content={(
+          <div className="audio-speed-menu" role="menu" aria-label="Playback speed">
+            {SPEEDS.map((r) => (
+              <button
+                key={r}
+                type="button"
+                role="menuitemradio"
+                aria-checked={speed === r}
+                className={`audio-speed-opt${speed === r ? ' is-active' : ''}`}
+                onClick={() => onSpeedSelect(r)}
+              >
+                {r}x
+              </button>
+            ))}
+          </div>
+        )}
+      >
+        <Tooltip title="Playback speed">
+          <Button size="small" className="audio-speed-btn mono" aria-label={`Playback speed ${speed}x`}>
+            {speed}x
+          </Button>
+        </Tooltip>
+      </Popover>
       <audio
         id="bottomGlobalAudio"
         ref={dockRef}
