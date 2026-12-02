@@ -1,10 +1,12 @@
 // CALL LOG: calls of the chosen range (scoped by the server exactly like the dashboard)
-import { CALL_RANGE_DAYS, CALLS_FETCH_LIMIT } from '../../data/constants';
+import { CALLS_FETCH_LIMIT } from '../../data/constants';
 import { selectScope } from '../../redux/selectors';
-import { callsFailed, callsLoaded, callsRequested, callsScopeReset, rangeChanged } from '../../redux/slices/callsSlice';
+import {
+  callsFailed, callsLoaded, callsRequested, callsScopeReset, customRangeChanged, rangeChanged,
+} from '../../redux/slices/callsSlice';
 import store from '../../redux/store';
-import { istDaysAgoStr, istMidnight } from '../format';
 import { mapCall } from '../mappers';
+import { effectiveRangeBounds, normalizeCustomRange } from '../periods';
 import { callService } from '../services';
 
 const { dispatch, getState } = store;
@@ -13,11 +15,10 @@ export async function fetchCalls(append = false) {
   const reqId = getState().calls.reqId + 1;
   dispatch(callsRequested(reqId));
   const state = getState();
-  const days = CALL_RANGE_DAYS[state.calls.range] ?? 6;
-  const from = istMidnight(istDaysAgoStr(days)).toISOString();
-  const to = new Date().toISOString();
+  const { from, to, custom } = effectiveRangeBounds(state.calls, 6);
+  const queryTo = custom ? new Date(to.getTime() - 1) : to;
   const scopeKey = selectScope(state).scopeParam;
-  let qs = `?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&limit=${CALLS_FETCH_LIMIT}${scopeKey}`;
+  let qs = `?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(queryTo.toISOString())}&limit=${CALLS_FETCH_LIMIT}${scopeKey}`;
   if (append && state.calls.meta.oldest) qs += `&before=${encodeURIComponent(state.calls.meta.oldest)}`;
   try {
     const json = await callService.list(qs);
@@ -36,6 +37,12 @@ export async function fetchCalls(append = false) {
 
 export async function changeCallRange(val) {
   dispatch(rangeChanged(val));
+  await fetchCalls(false);
+}
+
+export async function changeCallCustomRange(from, to) {
+  const norm = normalizeCustomRange(from, to);
+  dispatch(customRangeChanged({ from: norm.from, to: norm.to }));
   await fetchCalls(false);
 }
 

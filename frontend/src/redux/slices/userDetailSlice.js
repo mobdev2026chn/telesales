@@ -1,5 +1,6 @@
 // USER DETAILS PAGE state (/user/:id): one person's numbers, calls and recordings
 import { createSlice } from '@reduxjs/toolkit';
+import { normalizeCustomRange } from '../../utils/periods';
 import { resetSession } from '../actions';
 
 const initialState = {
@@ -8,6 +9,8 @@ const initialState = {
   pendingKey: null,
   period: 'today',
   date: null,
+  customFrom: '',
+  customTo: '',
   page: 1,
 };
 
@@ -21,8 +24,26 @@ const userDetailSlice = createSlice({
         state.page = 1;
       }
     },
-    setUdPeriod(state, { payload }) { state.period = payload; state.date = null; state.page = 1; },
-    setUdDate(state, { payload }) { state.date = payload; state.page = 1; },
+    setUdPeriod(state, { payload }) {
+      state.period = payload;
+      state.date = null;
+      state.customFrom = '';
+      state.customTo = '';
+      state.page = 1;
+    },
+    setUdDate(state, { payload }) {
+      state.date = payload || null;
+      state.customFrom = '';
+      state.customTo = '';
+      state.page = 1;
+    },
+    setUdRange(state, { payload }) {
+      const { from, to, isRange, singleDate } = normalizeCustomRange(payload?.from, payload?.to);
+      state.date = singleDate;
+      state.customFrom = isRange ? from : '';
+      state.customTo = isRange ? to : '';
+      state.page = 1;
+    },
     setUdPage(state, { payload }) { state.page = Math.max(1, payload); },
     udRequested(state, { payload }) { state.pendingKey = payload; },
     udSettled(state, { payload }) { if (state.pendingKey === payload) state.pendingKey = null; },
@@ -49,6 +70,6 @@ const userDetailSlice = createSlice({
 });
 
 export const {
-  udUserSet, setUdPeriod, setUdDate, setUdPage, udRequested, udSettled, udLoaded, employeePresenceChanged,
+  udUserSet, setUdPeriod, setUdDate, setUdRange, setUdPage, udRequested, udSettled, udLoaded, employeePresenceChanged,
 } = userDetailSlice.actions;
 export default userDetailSlice.reducer;

@@ -1,6 +1,7 @@
 // CALL LOG state: calls of the chosen range + the page's filters
 import { createSlice } from '@reduxjs/toolkit';
 import { CALL_RANGE_DAYS } from '../../data/constants';
+import { normalizeCustomRange } from '../../utils/periods';
 import { resetSession } from '../actions';
 
 const emptyMeta = () => ({ total: 0, hasMore: false, oldest: null });
@@ -18,6 +19,8 @@ const initialState = {
   search: '',
   page: 1,
   range: 'today',   // same default period as the dashboard, so the counts match on first view
+  customFrom: '',
+  customTo: '',
 };
 
 const callsSlice = createSlice({
@@ -46,7 +49,18 @@ const callsSlice = createSlice({
     // "View as" changed since these calls were loaded
     callsScopeReset(state) { state.loaded = false; state.list = []; },
     rangeChanged(state, { payload }) {
-      state.range = CALL_RANGE_DAYS[payload] !== undefined ? payload : '7d';
+      state.range = CALL_RANGE_DAYS[payload] !== undefined ? payload : 'today';
+      state.customFrom = '';
+      state.customTo = '';
+      state.page = 1;
+      state.list = [];
+      state.meta = emptyMeta();
+      state.loaded = false;
+    },
+    customRangeChanged(state, { payload }) {
+      const { from, to } = normalizeCustomRange(payload?.from, payload?.to);
+      state.customFrom = from;
+      state.customTo = to;
       state.page = 1;
       state.list = [];
       state.meta = emptyMeta();
@@ -63,7 +77,7 @@ const callsSlice = createSlice({
 });
 
 export const {
-  callsRequested, callsLoaded, callsFailed, callsScopeReset, rangeChanged,
+  callsRequested, callsLoaded, callsFailed, callsScopeReset, rangeChanged, customRangeChanged,
   setCallFilter, setCallAgent, setCallSearch, setCallPage,
 } = callsSlice.actions;
 export default callsSlice.reducer;

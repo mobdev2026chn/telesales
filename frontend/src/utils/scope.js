@@ -84,7 +84,15 @@ export function buildScopeParam(me, scopedCallers) {
   return ids.length ? `&callerIds=${encodeURIComponent(ids.join(','))}` : '';
 }
 
-export function whenParam(period, date) {
+export function whenParam(period, date, customFrom, customTo) {
+  if (customFrom || customTo) {
+    let s = customFrom || customTo;
+    let e = customTo || customFrom;
+    if (s > e) [s, e] = [e, s];
+    return s === e
+      ? `date=${encodeURIComponent(s)}`
+      : `startDate=${encodeURIComponent(s)}&endDate=${encodeURIComponent(e)}`;
+  }
   return date ? `date=${encodeURIComponent(date)}` : `period=${encodeURIComponent(period || 'today')}`;
 }
 

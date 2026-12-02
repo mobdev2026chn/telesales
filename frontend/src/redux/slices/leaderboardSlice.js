@@ -1,5 +1,6 @@
 // LEADERBOARD state: server numbers cached per request key + the page's filters
 import { createSlice } from '@reduxjs/toolkit';
+import { normalizeCustomRange } from '../../utils/periods';
 import { resetSession } from '../actions';
 
 const initialState = {
@@ -10,6 +11,8 @@ const initialState = {
   error: null,
   period: 'today',
   customDate: null,
+  customFrom: '',
+  customTo: '',
   mgrFilter: 'ALL',
   typeFilter: 'ALL',
 };
@@ -34,8 +37,23 @@ const leaderboardSlice = createSlice({
     },
     // Refetched when the page is opened
     lbInvalidated(state) { state.dataKey = null; state.errorKey = null; },
-    setLbPeriod(state, { payload }) { state.period = payload; state.customDate = null; },
-    setLbDate(state, { payload }) { state.customDate = payload || null; },
+    setLbPeriod(state, { payload }) {
+      state.period = payload;
+      state.customDate = null;
+      state.customFrom = '';
+      state.customTo = '';
+    },
+    setLbDate(state, { payload }) {
+      state.customDate = payload || null;
+      state.customFrom = '';
+      state.customTo = '';
+    },
+    setLbRange(state, { payload }) {
+      const { from, to, isRange, singleDate } = normalizeCustomRange(payload?.from, payload?.to);
+      state.customDate = singleDate;
+      state.customFrom = isRange ? from : '';
+      state.customTo = isRange ? to : '';
+    },
     setLbMgrFilter(state, { payload }) { state.mgrFilter = payload || 'ALL'; },
     setLbTypeFilter(state, { payload }) { state.typeFilter = payload || 'ALL'; },
   },
@@ -44,5 +62,8 @@ const leaderboardSlice = createSlice({
   },
 });
 
-export const { lbRequested, lbSucceeded, lbFailed, lbInvalidated, setLbPeriod, setLbDate, setLbMgrFilter, setLbTypeFilter } = leaderboardSlice.actions;
+export const {
+  lbRequested, lbSucceeded, lbFailed, lbInvalidated,
+  setLbPeriod, setLbDate, setLbRange, setLbMgrFilter, setLbTypeFilter,
+} = leaderboardSlice.actions;
 export default leaderboardSlice.reducer;

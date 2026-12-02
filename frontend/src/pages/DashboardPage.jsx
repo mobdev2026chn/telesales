@@ -7,7 +7,6 @@ import { useNavigate } from 'react-router-dom';
 import { Col, Row, Select } from '../assets/antd';
 import { CountPill, PresenceDot } from '../components/common/Badge';
 import DataTable, { TableRow } from '../components/common/DataTable';
-import DateField from '../components/common/DateField';
 import EmptyState from '../components/common/EmptyState';
 import FilterChips from '../components/common/FilterChips';
 import HourBars from '../components/common/HourBars';
@@ -17,14 +16,14 @@ import MgrFilterSelect from '../components/common/MgrFilterSelect';
 import PageHeader from '../components/common/PageHeader';
 import Pager from '../components/common/Pager';
 import Progress from '../components/common/Progress';
+import RangeCalendarControl from '../components/common/RangeCalendarControl';
 import UserLink from '../components/common/UserLink';
 import { DASH_TEAM_PAGE_SIZE, LEADERBOARD_TYPE_OPTIONS, PERIOD_OPTIONS } from '../data/constants';
 import { userPath } from '../data/navigation';
-import { setDashDate, setDashMgrFilter, setDashPeriod, setDashTeamPage, setDashTypeFilter } from '../redux/slices/dashboardSlice';
+import { setDashMgrFilter, setDashPeriod, setDashRange, setDashTeamPage, setDashTypeFilter } from '../redux/slices/dashboardSlice';
 import { selectDashKey, selectScope } from '../redux/selectors';
-import { fmtDur, fmtTalk, fmtTs, formatPhone, istDateStr, istMidnight, validPickerDate } from '../utils/format';
+import { fmtDur, fmtTalk, fmtTs, formatPhone, istDateStr, istMidnight } from '../utils/format';
 import { mapRecording } from '../utils/mappers';
-import { notify } from '../utils/notify';
 import { paginate } from '../utils/table';
 import { periodLabel, periodTargetDays, periodWindow } from '../utils/periods';
 import { managerChainText, mgrFilterOptions, mgrFilterSet, statsFor } from '../utils/scope';
@@ -64,16 +63,7 @@ export default function DashboardPage() {
     if (server && mgrValue !== dash.mgrFilter) dispatch(setDashMgrFilter('ALL'));
   }, [server, mgrValue, dash.mgrFilter, dispatch]);
 
-  const onDate = (val) => {
-    if (!val) { dispatch(setDashDate(null)); return; }
-    if (!validPickerDate(val)) {
-      notify('PLEASE SELECT A VALID YEAR (2020 - 2030)');
-      dispatch(setDashDate(null));
-      return;
-    }
-    dispatch(setDashDate(val));
-  };
-
+  const hasCustomRange = Boolean(dash.customDate || dash.customFrom || dash.customTo);
   const n = (v) => Number(v) || 0;
   const typeValue = dash.typeFilter || 'ALL';
 
@@ -108,7 +98,7 @@ export default function DashboardPage() {
   const callsTxt = (k) => (m ? `${m[k]} CALL${m[k] === 1 ? '' : 'S'}` : '—');
 
   // Days in the period: per-user targets and the team target are daily target × these days
-  const targetDays = periodTargetDays(dash.period, dash.customDate);
+  const targetDays = periodTargetDays(dash.period, dash.customDate, dash.customFrom, dash.customTo);
   // Team target: the server's sum of the agents' (callers') daily targets in scope (0 / missing = no
   // card). When the Type filter narrows the numbers above here, the agents of that type are summed so
   // calls and target match.
@@ -132,8 +122,17 @@ export default function DashboardPage() {
           onChange={(v) => dispatch(setDashTypeFilter(v))}
           style={{ width: 175 }}
         />
-        <FilterChips options={PERIOD_OPTIONS} value={dash.customDate ? null : dash.period} onChange={(p) => dispatch(setDashPeriod(p))}>
-          <DateField id="dashDateInput" value={dash.customDate} onChange={onDate} label="Dashboard date" title="Filter by date (2020-2030)" />
+        <FilterChips options={PERIOD_OPTIONS} value={hasCustomRange ? null : dash.period} onChange={(p) => dispatch(setDashPeriod(p))}>
+          <RangeCalendarControl
+            id="dashDateInput"
+            shape="round"
+            customDate={dash.customDate}
+            customFrom={dash.customFrom}
+            customTo={dash.customTo}
+            title="Pick a date or date range"
+            onApplyCustomRange={(from, to) => dispatch(setDashRange({ from, to }))}
+            onClear={() => dispatch(setDashPeriod(dash.period || 'today'))}
+          />
         </FilterChips>
       </PageHeader>
 
@@ -167,7 +166,7 @@ export default function DashboardPage() {
               calls={m.total}
               dailyTarget={teamDailyTarget}
               days={targetDays}
-              label={periodLabel(dash.period, dash.customDate)}
+              label={periodLabel(dash.period, dash.customDate, dash.customFrom, dash.customTo)}
             />
           </Col>
         )}
@@ -194,7 +193,7 @@ export default function DashboardPage() {
         </Col>
 
         <Col xs={24} lg={15}>
-          <HourlyCard server={server} period={dash.period} customDate={dash.customDate} />
+          <HourlyCard server={server} period={dash.period} customDate={dash.customDate} customFrom={dash.customFrom} customTo={dash.customTo} />
         </Col>
       </Row>
 
@@ -530,7 +529,7 @@ function RecordingsMiniPie({ items, loaded }) {
 const HOURLY_VIEWS = [{ value: 'calls', label: 'Calls' }, { value: 'demos', label: 'Demo bookings' }];
 
 // Calls by hour, or (toggle) demo bookings grouped by their creation hour
-function HourlyCard({ server, period, customDate }) {
+function HourlyCard({ server, period, customDate, customFrom, customTo }) {
   const [view, setView] = useState('calls');
   const demos = useSelector(s => s.demos);
   const showDemos = view === 'demos';
@@ -544,7 +543,7 @@ function HourlyCard({ server, period, customDate }) {
   if (!showDemos) {
     if (server) bars = <HourBars byHour={hourCounts(Array.isArray(server.hourlyAll) ? server.hourlyAll : server.hourlyCalls)} />;
   } else if (demos.loaded) {
-    const { start, end } = periodWindow(period, customDate);
+    const { start, end } = periodWindow(period, customDate, customFrom, customTo);
     const { byHour, byStatusHour, status } = demoHourCounts(demos.list, start, end);
     bars = <HourBars byHour={byHour} byStatusHour={byStatusHour} unit="demo" />;
     footer = (
@@ -565,7 +564,7 @@ function HourlyCard({ server, period, customDate }) {
         <FilterChips options={HOURLY_VIEWS} value={view} onChange={setView} pressed />
       </div>
       <div className="card-subtitle" style={{ marginBottom: 8 }}>
-        {showDemos ? `${periodLabel(period, customDate)} · booking created time, cancelled not counted · 10 AM – 7 PM IST` : '10 AM – 7 PM IST'}
+        {showDemos ? `${periodLabel(period, customDate, customFrom, customTo)} · booking created time, cancelled not counted · 10 AM – 7 PM IST` : '10 AM – 7 PM IST'}
       </div>
       <div className="hour-bars">{bars}</div>
       {footer}

@@ -100,9 +100,12 @@ async function resolveScope(req, params = null) {
   let base = isAdmin ? await Employee.find({}).select(EMP_FIELDS).lean() : await teamOf(me);
 
   // Narrow by employee type (sales_team, project_coordinator, others)
-  const rawType = q.employeeType || q.typeFilter || q.type;
-  if (rawType && !isAllValue(rawType)) {
-    const et = String(rawType).trim().toLowerCase();
+  const rawEmpType = q.employeeType || q.typeFilter || (
+    ['sales_team', 'project_coordinator', 'others', 'all'].includes(String(q.type || '').trim().toLowerCase()) ? q.type : ''
+  );
+  const typeNarrowed = !!(rawEmpType && !isAllValue(rawEmpType));
+  if (typeNarrowed) {
+    const et = String(rawEmpType).trim().toLowerCase();
     base = base.filter(e => (e.employeeType || 'sales_team').toLowerCase() === et);
   }
 
@@ -138,7 +141,7 @@ async function resolveScope(req, params = null) {
     return result(inBase(await assignedTo(mgr)));
   }
 
-  return result(base, isAdmin);
+  return result(base, isAdmin && !typeNarrowed);
 }
 
 // ---- Query builders (an empty scope matches nothing) -------------------------------------------

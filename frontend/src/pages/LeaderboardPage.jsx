@@ -10,7 +10,6 @@ import { Button, Select } from '../assets/antd';
 import Avatar from '../components/common/Avatar';
 import { Badge, CountPill } from '../components/common/Badge';
 import DataTable, { TableRow } from '../components/common/DataTable';
-import DateField from '../components/common/DateField';
 import EmptyState from '../components/common/EmptyState';
 import FilterChips from '../components/common/FilterChips';
 import Icon from '../components/common/Icon';
@@ -19,20 +18,20 @@ import Pager from '../components/common/Pager';
 import MgrFilterSelect from '../components/common/MgrFilterSelect';
 import PageHeader from '../components/common/PageHeader';
 import Progress from '../components/common/Progress';
+import RangeCalendarControl from '../components/common/RangeCalendarControl';
 import UserLink from '../components/common/UserLink';
 
 import { LEADERBOARD_PAGE_SIZE, LEADERBOARD_TYPE_OPTIONS, PERIOD_OPTIONS } from '../data/constants';
 import {
-  setLbDate,
   setLbMgrFilter,
   setLbPeriod,
+  setLbRange,
   setLbTypeFilter,
 } from '../redux/slices/leaderboardSlice';
 
 import { selectLbKey, selectScope } from '../redux/selectors';
 import { exportRows } from '../utils/excel';
-import { fmtTalk, formatPhone, validPickerDate } from '../utils/format';
-import { notify } from '../utils/notify';
+import { fmtTalk, formatPhone } from '../utils/format';
 import { paginate } from '../utils/table';
 
 import {
@@ -176,24 +175,12 @@ export default function LeaderboardPage() {
   }
 
   const pager = paginate(shownRows, page, LEADERBOARD_PAGE_SIZE);
-
-  const onDate = (val) => {
-    if (!val) {
-      dispatch(setLbDate(null));
-      return;
-    }
-
-    if (!validPickerDate(val)) {
-      notify('PLEASE SELECT A VALID YEAR (2020 - 2030)');
-      dispatch(setLbDate(null));
-      return;
-    }
-
-    dispatch(setLbDate(val));
-  };
+  const hasCustomRange = Boolean(lb.customDate || lb.customFrom || lb.customTo);
 
   const exportLeaderboard = () => {
-    const period = lb.customDate || lb.period;
+    const period = (lb.customFrom && lb.customTo)
+      ? `${lb.customFrom}_to_${lb.customTo}`
+      : (lb.customDate || lb.period);
 
     exportRows(
       shownRows.map((s) => ({
@@ -385,15 +372,18 @@ export default function LeaderboardPage() {
         <FilterChips
           id="lbPeriodChips"
           options={PERIOD_OPTIONS}
-          value={lb.customDate ? null : lb.period}
+          value={hasCustomRange ? null : lb.period}
           onChange={(p) => dispatch(setLbPeriod(p))}
         >
-          <DateField
+          <RangeCalendarControl
             id="lbDateInput"
-            value={lb.customDate}
-            onChange={onDate}
-            label="Leaderboard date"
-            title="Filter leaderboard by date (2020-2030)"
+            shape="round"
+            customDate={lb.customDate}
+            customFrom={lb.customFrom}
+            customTo={lb.customTo}
+            title="Pick a date or date range"
+            onApplyCustomRange={(from, to) => dispatch(setLbRange({ from, to }))}
+            onClear={() => dispatch(setLbPeriod(lb.period || 'today'))}
           />
         </FilterChips>
 

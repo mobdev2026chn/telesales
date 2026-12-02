@@ -13,6 +13,7 @@ import Icon from '../components/common/Icon';
 import PageHeader from '../components/common/PageHeader';
 import Pager from '../components/common/Pager';
 import PlayButton from '../components/common/PlayButton';
+import RangeCalendarControl from '../components/common/RangeCalendarControl';
 import SearchField from '../components/common/SearchField';
 import UserLink from '../components/common/UserLink';
 import {
@@ -27,9 +28,10 @@ import { fmtDur, fmtIstFull, fmtTalk, fmtTs, formatPhone, istDateStr, last10, ro
 import { leadPhoneSet } from '../utils/leads';
 import { notify } from '../utils/notify';
 import { paginate } from '../utils/table';
+import { periodLabel } from '../utils/periods';
 import { recIdForCall } from '../utils/recordings';
 import { callBelongsTo } from '../utils/scope';
-import { changeCallRange, fetchCalls } from '../utils/actions/callActions';
+import { changeCallCustomRange, changeCallRange, fetchCalls } from '../utils/actions/callActions';
 
 const COLS = '1fr 1.5fr 1.3fr 0.9fr 0.9fr 0.7fr 1.1fr 0.5fr 0.6fr';
 
@@ -95,7 +97,9 @@ export default function CallLogPage() {
   // Unfiltered: the server's count for the period (counted like the dashboard). Filtered: the matching rows.
   const unfiltered = calls.filter === 'ALL' && agentValue === 'ALL' && !calls.search.trim();
   const shownCount = unfiltered ? Math.max(calls.meta.total || 0, fc.length) : fc.length;
-  const rangeTxt = CALL_RANGE_LABEL[calls.range] || '';
+  const rangeTxt = (calls.customFrom || calls.customTo)
+    ? periodLabel(calls.range, null, calls.customFrom, calls.customTo)
+    : (CALL_RANGE_LABEL[calls.range] || '');
   const moreTxt = calls.meta.hasMore ? ` · ${calls.list.length} LOADED` : '';
   // Talk time of exactly the calls listed (follows the agent / search / type filters)
   const talkSec = fc.reduce((sum, c) => sum + (c.dur > 0 ? c.dur : 0), 0);
@@ -189,9 +193,15 @@ export default function CallLogPage() {
       <div className="toolbar">
         <FilterChips id="callDirChips" options={CALL_DIR_FILTERS} value={calls.filter} onChange={(v) => dispatch(setCallFilter(v))} />
         <div className="pill-group toolbar-spacer">
-          <label htmlFor="callRangeSelect" className="visually-hidden">Date range</label>
-          <Select id="callRangeSelect" className="toolbar-ant-select" value={calls.range} onChange={(v) => changeCallRange(v)}
-            options={CALL_RANGE_OPTIONS} suffixIcon={<Icon name="calendar" size="sm" />} />
+          <RangeCalendarControl
+            id="callRangeSelect"
+            rangeOptions={CALL_RANGE_OPTIONS}
+            range={calls.range}
+            customFrom={calls.customFrom}
+            customTo={calls.customTo}
+            onSelectRange={(v) => changeCallRange(v)}
+            onApplyCustomRange={(from, to) => changeCallCustomRange(from, to)}
+          />
           <label htmlFor="callAgentFilter" className="visually-hidden">Agent</label>
           <Select id="callAgentFilter" className="toolbar-ant-select" value={agentValue} onChange={(v) => dispatch(setCallAgent(v))}
             showSearch optionFilterProp="label" popupMatchSelectWidth={false}

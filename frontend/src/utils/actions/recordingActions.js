@@ -2,33 +2,15 @@
 import { CRIT, REC_FETCH_LIMIT, REC_SAVE_DEBOUNCE_MS } from '../../data/constants';
 import { selectRecsQueryKey } from '../../redux/selectors';
 import {
-  recAgentChanged, recCustomRangeChanged, recMetaPatched, recordingUpdated, recRangeChanged, recsFailed, recsLoaded, recsRequested,
+  recAgentChanged, recCustomRangeChanged, recMetaPatched, recordingUpdated, recRangeChanged, recTypeChanged, recsFailed, recsLoaded, recsRequested,
 } from '../../redux/slices/recordingsSlice';
 import store from '../../redux/store';
-import { istMidnight } from '../format';
 import { mapRecording, newRecMeta } from '../mappers';
 import { notify } from '../notify';
-import { rangeBounds } from '../periods';
+import { effectiveRangeBounds, normalizeCustomRange } from '../periods';
 import { recordingService } from '../services';
 
 const { dispatch, getState } = store;
-
-export function effectiveRangeBounds(rs) {
-  if (rs && (rs.customFrom || rs.customTo)) {
-    if (rs.customFrom && rs.customTo) {
-      const a = rs.customFrom <= rs.customTo ? rs.customFrom : rs.customTo;
-      const b = rs.customFrom <= rs.customTo ? rs.customTo : rs.customFrom;
-      const from = istMidnight(a);
-      const to = new Date(istMidnight(b).getTime() + 24 * 3600 * 1000);
-      return { from, to };
-    }
-    const single = rs.customFrom || rs.customTo;
-    const from = istMidnight(single);
-    const to = new Date(from.getTime() + 24 * 3600 * 1000);
-    return { from, to };
-  }
-  return rangeBounds(rs ? rs.range : 'today', 0);
-}
 
 export async function fetchRecordings(append = false) {
   const reqId = getState().recordings.reqId + 1;
@@ -38,8 +20,9 @@ export async function fetchRecordings(append = false) {
     const query = selectRecsQueryKey(state);
     const rs = state.recordings;
     const scopeKey = `${query}|${rs.range}|${rs.customFrom || ''}|${rs.customTo || ''}`;
-    const { from, to } = effectiveRangeBounds(rs);
-    let qs = `?limit=${REC_FETCH_LIMIT}${query}&from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`;
+    const { from, to, custom } = effectiveRangeBounds(rs, 0);
+    const queryTo = custom ? new Date(to.getTime() - 1) : to;
+    let qs = `?limit=${REC_FETCH_LIMIT}${query}&from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(queryTo.toISOString())}`;
     const loadedList = state.recordings.list;
     if (append && loadedList.length) {
       const oldest = loadedList.reduce((min, r) => {
@@ -70,15 +53,18 @@ export async function changeRecRange(val) {
 }
 
 export async function changeRecCustomRange(from, to) {
-  let a = from || '';
-  let b = to || '';
-  if (a && b && a > b) [a, b] = [b, a];
-  dispatch(recCustomRangeChanged({ from: a, to: b }));
+  const norm = normalizeCustomRange(from, to);
+  dispatch(recCustomRangeChanged({ from: norm.from, to: norm.to }));
   await fetchRecordings(false);
 }
 
 export async function changeRecAgent(val) {
   dispatch(recAgentChanged(val));
+  await fetchRecordings(false);
+}
+
+export async function changeRecType(val) {
+  dispatch(recTypeChanged(val));
   await fetchRecordings(false);
 }
 

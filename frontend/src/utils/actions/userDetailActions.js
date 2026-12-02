@@ -14,17 +14,18 @@ const { dispatch, getState } = store;
 
 export async function fetchUserDetail() {
   const state = getState();
-  const { userId: id, period, date } = state.userDetail;
+  const { userId: id, period, date, customFrom, customTo } = state.userDetail;
   if (!id) return;
   const key = selectUdKey(state);
   if (state.userDetail.pendingKey === key) return;
   dispatch(udRequested(key));
-  const { from, to } = periodRange(period, date);
+  const { from, to } = periodRange(period, date, customFrom, customTo);
+  const queryTo = (date || customFrom || customTo) ? new Date(to.getTime() - 1) : to;
   const only = `&callerIds=${encodeURIComponent(id)}`;
   const [dash, calls, recs] = await Promise.allSettled([
-    statsService.dashboard(`?${whenParam(period, date)}${only}`),
-    callService.range({ from, to, limit: CALLS_FETCH_LIMIT, extra: only }),
-    recordingService.list(`?limit=${REC_FETCH_LIMIT}${only}`),
+    statsService.dashboard(`?${whenParam(period, date, customFrom, customTo)}${only}`),
+    callService.range({ from, to: queryTo, limit: CALLS_FETCH_LIMIT, extra: only }),
+    recordingService.list(`?limit=${REC_FETCH_LIMIT}${only}&from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(queryTo.toISOString())}`),
   ]);
   dispatch(udSettled(key));
   const now = getState();

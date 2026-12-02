@@ -46,16 +46,24 @@ const employeeTypeParam = (typeFilter) => (typeFilter && typeFilter !== 'ALL'
 // Request keys: the server numbers are cached per period + scope
 export const selectDashKey = (s) => {
   const typeParam = employeeTypeParam(s.dashboard.typeFilter);
-  return `?${whenParam(s.dashboard.period, s.dashboard.customDate)}${selectScope(s).scopeParam}${typeParam}`;
+  const { period, customDate, customFrom, customTo } = s.dashboard;
+  return `?${whenParam(period, customDate, customFrom, customTo)}${selectScope(s).scopeParam}${typeParam}`;
 };
 // Phone health: days + the same scope / type params as the dashboard
 export const selectPhKey = (s) =>
   `?days=${encodeURIComponent(s.phoneHealth.days)}${selectScope(s).scopeParam}${employeeTypeParam(s.phoneHealth.typeFilter)}`;
-export const selectLbKey = (s) => `?${whenParam(s.leaderboard.period, s.leaderboard.customDate)}${selectScope(s).scopeParam}`;
-export const selectUdKey = (s) => `${s.userDetail.userId}|${s.userDetail.date || s.userDetail.period}`;
+export const selectLbKey = (s) => {
+  const { period, customDate, customFrom, customTo } = s.leaderboard;
+  return `?${whenParam(period, customDate, customFrom, customTo)}${selectScope(s).scopeParam}`;
+};
+export const selectUdKey = (s) => {
+  const { userId, period, date, customFrom, customTo } = s.userDetail;
+  return `${userId}|${whenParam(period, date, customFrom, customTo)}`;
+};
 
-// Call Recordings: one agent picked → that agent only (inside the viewer's scope); otherwise the scope
+// Call Recordings: one agent picked → that agent only (inside the viewer's scope); otherwise the scope (+ typeFilter)
 export const selectRecsQueryKey = (s) => {
-  const { agent } = s.recordings;
-  return agent && agent !== 'ALL' ? `&callerIds=${encodeURIComponent(agent)}` : selectScope(s).scopeParam;
+  const { agent, typeFilter } = s.recordings;
+  const base = agent && agent !== 'ALL' ? `&callerIds=${encodeURIComponent(agent)}` : selectScope(s).scopeParam;
+  return `${base}${employeeTypeParam(typeFilter)}`;
 };

@@ -1,5 +1,6 @@
 // DASHBOARD state: server numbers cached per request key (period + scope) + the page's filters
 import { createSlice } from '@reduxjs/toolkit';
+import { normalizeCustomRange } from '../../utils/periods';
 import { resetSession } from '../actions';
 
 const initialState = {
@@ -10,6 +11,8 @@ const initialState = {
   error: null,
   period: 'today',
   customDate: null,
+  customFrom: '',
+  customTo: '',
   teamPage: 1,
   mgrFilter: 'ALL',   // "Managed by" filter (person id or ALL)
   typeFilter: 'ALL',  // "Type" filter (sales_team, project_coordinator, others, or ALL)
@@ -50,8 +53,23 @@ const dashboardSlice = createSlice({
       }
     },
     dashInvalidated(state) { state.dataKey = null; },
-    setDashPeriod(state, { payload }) { state.period = payload; state.customDate = null; },
-    setDashDate(state, { payload }) { state.customDate = payload || null; },
+    setDashPeriod(state, { payload }) {
+      state.period = payload;
+      state.customDate = null;
+      state.customFrom = '';
+      state.customTo = '';
+    },
+    setDashDate(state, { payload }) {
+      state.customDate = payload || null;
+      state.customFrom = '';
+      state.customTo = '';
+    },
+    setDashRange(state, { payload }) {
+      const { from, to, isRange, singleDate } = normalizeCustomRange(payload?.from, payload?.to);
+      state.customDate = singleDate;
+      state.customFrom = isRange ? from : '';
+      state.customTo = isRange ? to : '';
+    },
     setDashTeamPage(state, { payload }) { state.teamPage = Math.max(1, payload); },
     setDashMgrFilter(state, { payload }) { state.mgrFilter = payload || 'ALL'; state.teamPage = 1; },
     setDashTypeFilter(state, { payload }) { state.typeFilter = payload || 'ALL'; state.teamPage = 1; },
@@ -63,6 +81,6 @@ const dashboardSlice = createSlice({
 
 export const {
   dashRequested, dashSucceeded, dashFailed, dashInvalidated, employeePresenceChanged,
-  setDashPeriod, setDashDate, setDashTeamPage, setDashMgrFilter, setDashTypeFilter,
+  setDashPeriod, setDashDate, setDashRange, setDashTeamPage, setDashMgrFilter, setDashTypeFilter,
 } = dashboardSlice.actions;
 export default dashboardSlice.reducer;

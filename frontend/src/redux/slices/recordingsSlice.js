@@ -15,6 +15,7 @@ const initialState = {
   reqId: 0,
   // filters
   filter: 'ALL',
+  typeFilter: 'ALL',    // employee type filter (ALL, sales_team, project_coordinator, others)
   agent: 'ALL',         // one agent's recordings (loaded from the server for that agent)
   range: 'today',       // same choices and default as the Call Log
   customFrom: '',       // optional YYYY-MM-DD override
@@ -98,6 +99,13 @@ const recordingsSlice = createSlice({
       state.list = [];
       state.loaded = false;
     },
+    recTypeChanged(state, { payload }) {
+      state.typeFilter = payload || 'ALL';
+      state.agent = 'ALL';
+      state.page = 1;
+      state.list = [];
+      state.loaded = false;
+    },
   },
   extraReducers: (b) => {
     b.addCase(resetSession, () => initialState);
@@ -106,6 +114,6 @@ const recordingsSlice = createSlice({
 
 export const {
   recsRequested, recsLoaded, recsFailed, recMetaMerged, recordingUpdated, recordingUpserted, recMetaPatched, setRecordingDraft,
-  setRecFilter, setRecPage, recRangeChanged, recCustomRangeChanged, recAgentChanged,
+  setRecFilter, setRecPage, recRangeChanged, recCustomRangeChanged, recAgentChanged, recTypeChanged,
 } = recordingsSlice.actions;
 export default recordingsSlice.reducer;

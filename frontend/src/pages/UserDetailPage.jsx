@@ -8,7 +8,6 @@ import { Button, Col, Row } from '../assets/antd';
 import Avatar from '../components/common/Avatar';
 import { Badge, DirBadge, LeadBadge, OutcomeBadge, PresenceDot, RoleBadge } from '../components/common/Badge';
 import DataTable, { Heads, TableRow } from '../components/common/DataTable';
-import DateField from '../components/common/DateField';
 import EmptyState from '../components/common/EmptyState';
 import { Chip } from '../components/common/FilterChips';
 import HourBars from '../components/common/HourBars';
@@ -18,13 +17,14 @@ import Pager from '../components/common/Pager';
 import PlayButton from '../components/common/PlayButton';
 import Icon from '../components/common/Icon';
 import Progress from '../components/common/Progress';
+import RangeCalendarControl from '../components/common/RangeCalendarControl';
 import UserLink from '../components/common/UserLink';
 import { PERIOD_OPTIONS, PIPELINE_STAGES, STAGE_CLASS, STAGE_TITLE, USER_DETAIL_PAGE_SIZE } from '../data/constants';
 import { PATHS } from '../data/navigation';
-import { setUdDate, setUdPage, setUdPeriod, udUserSet } from '../redux/slices/userDetailSlice';
+import { setUdPage, setUdPeriod, setUdRange, udUserSet } from '../redux/slices/userDetailSlice';
 import { selectScope, selectUdKey } from '../redux/selectors';
 import { playCallAudioDirect } from '../utils/audioController';
-import { fmtDur, fmtTalk, fmtTs, formatPhone, last10, roleLabel, validPickerDate } from '../utils/format';
+import { fmtDur, fmtTalk, fmtTs, formatPhone, last10, roleLabel } from '../utils/format';
 import { periodLabel, periodRange } from '../utils/periods';
 import { statsFor } from '../utils/scope';
 import { hourCounts } from '../utils/stats';
@@ -79,17 +79,26 @@ export default function UserDetailPage() {
     if (location.key !== 'default') navigate(-1);
     else navigate(PATHS.dash);
   };
-  const onDate = (val) => { if (validPickerDate(val)) dispatch(setUdDate(val)); };
+  const hasCustomRange = Boolean(ud.date || ud.customFrom || ud.customTo);
 
   const header = (title) => (
     <PageHeader title={title} subtitle="Calls, recordings and leads for one person" actionsClass="">
       <div className="pill-group">
         <Button icon={<Icon name="back" size="sm" />} onClick={close}>Back</Button>
         {PERIOD_OPTIONS.map(o => {
-          const on = !ud.date && ud.period === o.value;
+          const on = !hasCustomRange && ud.period === o.value;
           return <Chip key={o.value} active={on} pressed onClick={() => dispatch(setUdPeriod(o.value))}>{o.label}</Chip>;
         })}
-        <DateField id="udDateInput" value={ud.date} onChange={onDate} label="User details date" />
+        <RangeCalendarControl
+          id="udDateInput"
+          shape="round"
+          customDate={ud.date}
+          customFrom={ud.customFrom}
+          customTo={ud.customTo}
+          title="Pick a date or date range"
+          onApplyCustomRange={(from, to) => dispatch(setUdRange({ from, to }))}
+          onClear={() => dispatch(setUdPeriod(ud.period || 'today'))}
+        />
       </div>
     </PageHeader>
   );
@@ -101,7 +110,7 @@ export default function UserDetailPage() {
     return <>{header('USER DETAILS')}<EmptyState>THIS USER IS NOT IN YOUR TEAM VIEW.</EmptyState></>;
   }
 
-  const periodTxt = periodLabel(ud.period, ud.date);
+  const periodTxt = periodLabel(ud.period, ud.date, ud.customFrom, ud.customTo);
   const d = data && data.dash ? data.dash : null;
   const row = d ? statsFor(d.teamMembers, u) : null;
   const num = (v) => Math.round(Number(v) || 0);
@@ -120,7 +129,7 @@ export default function UserDetailPage() {
   const loadingTxt = data ? '' : 'LOADING…';
 
   // Call history (this user's calls in the period), 25 per page
-  const { from, to } = periodRange(ud.period, ud.date);
+  const { from, to } = periodRange(ud.period, ud.date, ud.customFrom, ud.customTo);
   const recs = data && data.recs ? data.recs : [];
   const recFor = (c) => {
     if (c.recordingId) return c.recordingId;

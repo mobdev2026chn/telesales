@@ -3,16 +3,16 @@
 // ==========================================
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { Button, Input, Popover, Radio, Rate, Select } from '../assets/antd';
+import { Button, Input, Radio, Rate, Select } from '../assets/antd';
 import { Badge, DirBadge } from '../components/common/Badge';
-import DateField from '../components/common/DateField';
 import EmptyState from '../components/common/EmptyState';
 import FilterChips, { Chip } from '../components/common/FilterChips';
 import Icon from '../components/common/Icon';
 import PageHeader from '../components/common/PageHeader';
 import Pager from '../components/common/Pager';
+import RangeCalendarControl from '../components/common/RangeCalendarControl';
 import UserLink from '../components/common/UserLink';
-import { CALL_RANGE_OPTIONS, CRIT, REC_FILTERS, REC_PAGE_SIZE } from '../data/constants';
+import { CALL_RANGE_OPTIONS, CRIT, LEADERBOARD_TYPE_OPTIONS, REC_FILTERS, REC_PAGE_SIZE } from '../data/constants';
 import { setRecFilter, setRecordingDraft, setRecPage } from '../redux/slices/recordingsSlice';
 import { selectRecsQueryKey, selectScope } from '../redux/selectors';
 import { recordingAudioUrl } from '../utils/api';
@@ -20,12 +20,13 @@ import { currentAudioEl, handoffToDock, onAnyAudioPlay, playCallAudioDirect, ret
 import { exportRows } from '../utils/excel';
 import { fmtClock, fmtDur, fmtIstFull, fmtTs, formatPhone, istDateStr, roleLabel } from '../utils/format';
 import { newRecMeta } from '../utils/mappers';
+import { effectiveRangeBounds } from '../utils/periods';
 import { isShortRecording, reviewAverage } from '../utils/recordings';
 import { callBelongsTo } from '../utils/scope';
 import { recordingService } from '../utils/services';
 import { paginate } from '../utils/table';
 import {
-  changeRecAgent, changeRecCustomRange, changeRecRange, effectiveRangeBounds, fetchRecordings, reviewRecording,
+  changeRecAgent, changeRecCustomRange, changeRecRange, changeRecType, fetchRecordings, reviewRecording,
   saveRecordingFeedback, setRecordingOutcome, setRecordingStar, toggleRecordingPin,
 } from '../utils/actions/recordingActions';
 
@@ -36,9 +37,14 @@ export default function RecordingsPage() {
   const authUser = useSelector(s => s.auth.authUser);
   const { users, scoped, isCallInScope } = useSelector(selectScope);
   const topRef = useRef(null);
+  const typeValue = rs.typeFilter || 'ALL';
+  const scopedByType = useMemo(
+    () => (typeValue === 'ALL' ? scoped : scoped.filter(u => (u.employeeType || 'sales_team') === typeValue)),
+    [scoped, typeValue],
+  );
 
-  // Agent filter: the same people as the Call Log's agent filter
-  const agentValid = rs.agent === 'ALL' || scoped.some(u => u.id === rs.agent);
+  // Agent filter: the callers inside the active scope + chosen employee type
+  const agentValid = rs.agent === 'ALL' || scopedByType.some(u => u.id === rs.agent);
   useEffect(() => {
     if (!agentValid) changeRecAgent('ALL');
   }, [agentValid, dispatch]);
@@ -71,19 +77,21 @@ export default function RecordingsPage() {
     return !!(m && (m.status !== 'PENDING' || (m.comments && m.comments.length > 0)));
   };
 
-  // Recordings in view before the chip filter: scope, date range and agent
+  // Recordings in view before the chip filter: scope, type, date range and agent
   const base = useMemo(() => {
     const { from, to } = effectiveRangeBounds(rs);
     let recs = rs.list.filter(isCallInScope).filter(c => !isShortRecording(c)).filter(c => c.ts && c.ts >= from && (!to || c.ts < to));
     if (rs.agent !== 'ALL') {
       const agent = users.find(u => u.id === rs.agent);
       recs = agent ? recs.filter(c => callBelongsTo(c, agent)) : [];
+    } else if (typeValue !== 'ALL') {
+      recs = recs.filter(c => scopedByType.some(u => callBelongsTo(c, u)));
     }
     if (rs.customFrom && rs.customTo) {
       recs = recs.slice().sort((a, b) => (a.ts ? a.ts.getTime() : 0) - (b.ts ? b.ts.getTime() : 0));
     }
     return recs;
-  }, [rs, isCallInScope, users]);
+  }, [rs, isCallInScope, users, typeValue, scopedByType]);
 
   const recs = useMemo(() => {
     const f = rs.filter;
@@ -182,11 +190,28 @@ export default function RecordingsPage() {
       <div className="toolbar">
         <FilterChips id="recFilterChips" options={filters} value={rs.filter} onChange={(v) => dispatch(setRecFilter(v))} />
         <div className="pill-group toolbar-spacer">
-          <RangeCalendarControl range={rs.range} customFrom={rs.customFrom} customTo={rs.customTo} />
+          <RangeCalendarControl
+            id="recRangeSelect"
+            rangeOptions={CALL_RANGE_OPTIONS}
+            range={rs.range}
+            customFrom={rs.customFrom}
+            customTo={rs.customTo}
+            onSelectRange={(v) => changeRecRange(v)}
+            onApplyCustomRange={(from, to) => changeRecCustomRange(from, to)}
+          />
+          <label htmlFor="recTypeFilter" className="visually-hidden">Type</label>
+          <Select
+            id="recTypeFilter"
+            className="toolbar-ant-select"
+            value={typeValue}
+            onChange={(v) => changeRecType(v)}
+            popupMatchSelectWidth={false}
+            options={LEADERBOARD_TYPE_OPTIONS}
+          />
           <label htmlFor="recAgentFilter" className="visually-hidden">Agent</label>
           <Select id="recAgentFilter" className="toolbar-ant-select" value={agentValid ? rs.agent : 'ALL'} onChange={(v) => changeRecAgent(v)}
             showSearch optionFilterProp="label" popupMatchSelectWidth={false}
-            options={[{ value: 'ALL', label: 'ALL AGENTS' }, ...scoped.map(u => ({ value: u.id, label: `${u.name.toUpperCase()} (${roleLabel(u.role)})` }))]} />
+            options={[{ value: 'ALL', label: 'ALL AGENTS' }, ...scopedByType.map(u => ({ value: u.id, label: `${u.name.toUpperCase()} (${roleLabel(u.role)})` }))]} />
         </div>
       </div>
 
@@ -341,8 +366,9 @@ function RecordingProblems({ range, customFrom, customTo, queryKey }) {
 
   useEffect(() => {
     let live = true;
-    const { from, to } = effectiveRangeBounds({ range, customFrom, customTo });
-    recordingService.issues(`?limit=200${queryKey}&from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`)
+    const { from, to, custom } = effectiveRangeBounds({ range, customFrom, customTo });
+    const queryTo = custom ? new Date(to.getTime() - 1) : to;
+    recordingService.issues(`?limit=200${queryKey}&from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(queryTo.toISOString())}`)
       .then(json => { if (live) setIssues(Array.isArray(json && json.issues) ? json.issues : []); })
       .catch(() => { if (live) setIssues([]); });
     return () => { live = false; };
@@ -443,96 +469,5 @@ function ReviewSection({ id, meta }) {
         <Button className="btn-ink" icon={<Icon name="send" size="sm" />} onClick={() => saveRecordingFeedback(id)}>Send feedback</Button>
       </div>
     </>
-  );
-}
-
-function RangeCalendarControl({ range, customFrom, customTo }) {
-  const [open, setOpen] = useState(false);
-  const [fromVal, setFromVal] = useState(customFrom || '');
-  const [toVal, setToVal] = useState(customTo || '');
-
-  const onOpenChange = (next) => {
-    if (next) {
-      setFromVal(customFrom || '');
-      setToVal(customTo || '');
-    }
-    setOpen(next);
-  };
-
-  const presetLabel = (CALL_RANGE_OPTIONS.find(o => o.value === range) || CALL_RANGE_OPTIONS[0]).label;
-  const activeLabel = (customFrom && customTo)
-    ? `${customFrom} → ${customTo}`
-    : (customFrom || customTo || presetLabel);
-
-  const content = (
-    <div style={{ width: 290, display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div>
-        <div className="muted" style={{ fontSize: 'var(--ds-fs-xs)', fontWeight: 700, marginBottom: 6 }}>QUICK RANGES</div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          {CALL_RANGE_OPTIONS.map(o => {
-            const active = !(customFrom || customTo) && range === o.value;
-            return (
-              <Button
-                key={o.value}
-                size="small"
-                type={active ? 'primary' : 'default'}
-                onClick={() => {
-                  setOpen(false);
-                  changeRecRange(o.value);
-                }}
-              >
-                {o.label}
-              </Button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div style={{ borderTop: '1px solid var(--ds-border)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <div className="muted" style={{ fontSize: 'var(--ds-fs-xs)', fontWeight: 700 }}>CUSTOM DATE RANGE</div>
-        <div>
-          <label htmlFor="recCustomFrom" className="user-form-label">From date</label>
-          <DateField id="recCustomFrom" value={fromVal} onChange={setFromVal} label="From date" disableFuture />
-        </div>
-        <div>
-          <label htmlFor="recCustomTo" className="user-form-label">To date</label>
-          <DateField id="recCustomTo" value={toVal} onChange={setToVal} label="To date" disableFuture />
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
-          {(customFrom || customTo || fromVal || toVal) && (
-            <Button
-              size="small"
-              onClick={() => {
-                setFromVal('');
-                setToVal('');
-                setOpen(false);
-                changeRecRange(range || 'today');
-              }}
-            >
-              Clear
-            </Button>
-          )}
-          <Button
-            size="small"
-            type="primary"
-            disabled={!fromVal && !toVal}
-            onClick={() => {
-              setOpen(false);
-              changeRecCustomRange(fromVal, toVal);
-            }}
-          >
-            Apply
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
-
-  return (
-    <Popover open={open} onOpenChange={onOpenChange} content={content} trigger="click" placement="bottomRight">
-      <Button id="recRangeSelect" icon={<Icon name="calendar" size="sm" />} className={(customFrom || customTo) ? 'btn-lime-ant' : ''}>
-        {activeLabel}
-      </Button>
-    </Popover>
   );
 }

@@ -56,7 +56,7 @@ export default function LoginPage() {
           <Button type="primary" htmlType="submit" size="large" block style={{ marginTop: 6 }} loading={busy} icon={<Icon name="login" />}>
             {busy ? 'Signing in…' : 'Sign in'}
           </Button>
-          <div className="login-note">Admins, managers &amp; junior managers only.</div>
+          <div className="login-note">Admins, managers, junior managers &amp; team leaders only.</div>
         </form>
       </div>
     </div>
