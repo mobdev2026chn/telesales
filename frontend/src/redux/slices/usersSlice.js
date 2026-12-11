@@ -1,11 +1,15 @@
 // Users (team members) + today's per-person numbers
 import { createSlice } from '@reduxjs/toolkit';
+import { EMPLOYEE_TYPE_OPTIONS } from '../../data/constants';
+import { mergeEmployeeTypeOptions } from '../../utils/employeeTypes';
 import { resetSession } from '../actions';
 
 const initialState = {
   list: [],
   loaded: false,
   error: null,
+  employeeTypes: EMPLOYEE_TYPE_OPTIONS,
+  employeeTypesLoaded: false,
   todayMembers: null,   // today's numbers per person (User Management, user details)
   todayError: null,
 };
@@ -39,6 +43,20 @@ const usersSlice = createSlice({
     },
     todayLoaded(state, { payload }) { state.todayMembers = payload; state.todayError = null; },
     todayFailed(state, { payload }) { state.todayError = payload; },
+    employeeTypesLoaded(state, { payload }) {
+      state.employeeTypesLoaded = true;
+      state.employeeTypes = mergeEmployeeTypeOptions(Array.isArray(payload) ? payload : [], state.list, true);
+    },
+    employeeTypeAdded(state, { payload }) {
+      if (!payload) return;
+      state.employeeTypes = mergeEmployeeTypeOptions([...state.employeeTypes, payload], state.list, state.employeeTypesLoaded);
+    },
+    employeeTypeReassigned(state, { payload }) {
+      if (!payload) return;
+      state.list.forEach((u) => {
+        if (u.employeeType === payload) u.employeeType = 'sales_team';
+      });
+    },
   },
   extraReducers: (b) => {
     b.addCase(resetSession, () => initialState);
@@ -47,5 +65,6 @@ const usersSlice = createSlice({
 
 export const {
   usersLoaded, usersFailed, userRemoved, userMerged, userPatched, employeePresenceChanged, todayLoaded, todayFailed,
+  employeeTypesLoaded, employeeTypeAdded, employeeTypeReassigned,
 } = usersSlice.actions;
 export default usersSlice.reducer;

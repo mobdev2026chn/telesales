@@ -18,10 +18,10 @@ import Pager from '../components/common/Pager';
 import Progress from '../components/common/Progress';
 import RangeCalendarControl from '../components/common/RangeCalendarControl';
 import UserLink from '../components/common/UserLink';
-import { DASH_TEAM_PAGE_SIZE, LEADERBOARD_TYPE_OPTIONS, PERIOD_OPTIONS } from '../data/constants';
+import { DASH_TEAM_PAGE_SIZE, PERIOD_OPTIONS } from '../data/constants';
 import { userPath } from '../data/navigation';
 import { setDashMgrFilter, setDashPeriod, setDashRange, setDashTeamPage, setDashTypeFilter } from '../redux/slices/dashboardSlice';
-import { selectDashKey, selectScope } from '../redux/selectors';
+import { selectDashKey, selectScope, selectTypeFilterOptions } from '../redux/selectors';
 import { fmtDur, fmtTalk, fmtTs, formatPhone, istDateStr, istMidnight } from '../utils/format';
 import { mapRecording } from '../utils/mappers';
 import { paginate } from '../utils/table';
@@ -46,6 +46,7 @@ export default function DashboardPage() {
   const key = useSelector(selectDashKey);
   const usersError = useSelector(s => s.users.error);
   const { users, visible, scoped } = useSelector(selectScope);
+  const typeFilterOptions = useSelector(selectTypeFilterOptions);
   const dashboardCallers = scoped.filter(u => u.role === 'CALLER');
 
   const server = dash.data && dash.dataKey === key ? dash.data : null;
@@ -118,7 +119,7 @@ export default function DashboardPage() {
           id="dashTypeFilter"
           className="toolbar-ant-select"
           value={typeValue}
-          options={LEADERBOARD_TYPE_OPTIONS}
+          options={typeFilterOptions}
           onChange={(v) => dispatch(setDashTypeFilter(v))}
           style={{ width: 175 }}
         />

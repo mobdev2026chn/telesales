@@ -11,6 +11,8 @@ export const ENDPOINTS = {
 
   // Users
   users: '/admin/users',
+  employeeTypes: '/admin/employee-types',
+  employeeType: (value) => `/admin/employee-types/${enc(value)}`,
   user: (id) => `/admin/users/${enc(id)}`,
   userApprove: (id) => `/admin/users/${enc(id)}/approve`,
   userReject: (id) => `/admin/users/${enc(id)}/reject`,

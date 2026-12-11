@@ -21,7 +21,7 @@ import Progress from '../components/common/Progress';
 import RangeCalendarControl from '../components/common/RangeCalendarControl';
 import UserLink from '../components/common/UserLink';
 
-import { LEADERBOARD_PAGE_SIZE, LEADERBOARD_TYPE_OPTIONS, PERIOD_OPTIONS } from '../data/constants';
+import { LEADERBOARD_PAGE_SIZE, PERIOD_OPTIONS } from '../data/constants';
 import {
   setLbMgrFilter,
   setLbPeriod,
@@ -29,7 +29,7 @@ import {
   setLbTypeFilter,
 } from '../redux/slices/leaderboardSlice';
 
-import { selectLbKey, selectScope } from '../redux/selectors';
+import { selectLbKey, selectScope, selectTypeFilterOptions } from '../redux/selectors';
 import { exportRows } from '../utils/excel';
 import { fmtTalk, formatPhone } from '../utils/format';
 import { paginate } from '../utils/table';
@@ -98,6 +98,7 @@ export default function LeaderboardPage() {
   const lb = useSelector((s) => s.leaderboard);
   const key = useSelector(selectLbKey);
   const { users, visible } = useSelector(selectScope);
+  const typeFilterOptions = useSelector(selectTypeFilterOptions);
 
   const data = lb.dataKey === key ? lb.data : null;
 
@@ -417,7 +418,7 @@ export default function LeaderboardPage() {
             id="lbTypeFilter"
             className="toolbar-ant-select"
             value={typeValue}
-            options={LEADERBOARD_TYPE_OPTIONS}
+            options={typeFilterOptions}
             onChange={(v) => dispatch(setLbTypeFilter(v))}
             style={{ width: 170 }}
           />

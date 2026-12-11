@@ -4,7 +4,11 @@ import { employeePresenceChanged as dashboardPresenceChanged } from '../redux/sl
 import { leadRemoved, leadUpserted } from '../redux/slices/leadsSlice';
 import { notificationAdded } from '../redux/slices/notificationsSlice';
 import { recordingUpserted } from '../redux/slices/recordingsSlice';
-import { employeePresenceChanged } from '../redux/slices/usersSlice';
+import { employeePresenceChanged, employeeTypeReassigned, employeeTypesLoaded } from '../redux/slices/usersSlice';
+import { setDashTypeFilter } from '../redux/slices/dashboardSlice';
+import { setLbTypeFilter } from '../redux/slices/leaderboardSlice';
+import { setPhTypeFilter } from '../redux/slices/phoneHealthSlice';
+import { recTypeChanged } from '../redux/slices/recordingsSlice';
 import { employeePresenceChanged as userDetailPresenceChanged } from '../redux/slices/userDetailSlice';
 import store from '../redux/store';
 import { mapDemo, mapLead, mapRecording } from './mappers';
@@ -89,6 +93,17 @@ function registerEvents(client) {
   });
   client.on('employeeOnline', (payload) => handlePresence(payload, true));
   client.on('employeeOffline', (payload) => handlePresence(payload, false));
+  client.on('employeeTypesUpdated', (payload) => {
+    if (payload && Array.isArray(payload.types)) store.dispatch(employeeTypesLoaded(payload.types));
+    if (payload && payload.deleted) {
+      store.dispatch(employeeTypeReassigned(payload.deleted));
+      const s = store.getState();
+      if (s.dashboard.typeFilter === payload.deleted) store.dispatch(setDashTypeFilter('ALL'));
+      if (s.leaderboard.typeFilter === payload.deleted) store.dispatch(setLbTypeFilter('ALL'));
+      if (s.phoneHealth.typeFilter === payload.deleted) store.dispatch(setPhTypeFilter('ALL'));
+      if (s.recordings.typeFilter === payload.deleted) store.dispatch(recTypeChanged('ALL'));
+    }
+  });
   client.on('dashboardUpdated', () => {
     syncWhenIdle(client);
   });

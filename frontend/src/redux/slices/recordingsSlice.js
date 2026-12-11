@@ -8,6 +8,7 @@ const initialState = {
   list: [],
   recMeta: {},          // per recording: { crit, status, comments, draft, saveState, dirty, pinned, pinBusy }
   hasMore: false,
+  fetchedCount: 0,
   total: 0,
   scopeKey: null,
   loaded: false,
@@ -42,8 +43,14 @@ const recordingsSlice = createSlice({
       } else {
         next = list;
       }
-      next.sort((a, b) => (b.ts ? b.ts.getTime() : 0) - (a.ts ? a.ts.getTime() : 0));
+      const sortAsc = Boolean(state.customFrom || state.customTo);
+      next.sort((a, b) => {
+        const ta = a.ts ? a.ts.getTime() : 0;
+        const tb = b.ts ? b.ts.getTime() : 0;
+        return sortAsc ? (ta - tb) : (tb - ta);
+      });
       state.list = next;
+      state.fetchedCount = append ? (state.fetchedCount + rawCount) : rawCount;
       state.hasMore = rawCount >= REC_FETCH_LIMIT;
       if (!append) {
         // An older server ignores the date range: its total then covers all time, so it is not shown
@@ -84,6 +91,7 @@ const recordingsSlice = createSlice({
       state.customTo = '';
       state.page = 1;
       state.list = [];
+      state.fetchedCount = 0;
       state.loaded = false;
     },
     recCustomRangeChanged(state, { payload }) {
@@ -91,12 +99,14 @@ const recordingsSlice = createSlice({
       state.customTo = (payload && payload.to) || '';
       state.page = 1;
       state.list = [];
+      state.fetchedCount = 0;
       state.loaded = false;
     },
     recAgentChanged(state, { payload }) {
       state.agent = payload || 'ALL';
       state.page = 1;
       state.list = [];
+      state.fetchedCount = 0;
       state.loaded = false;
     },
     recTypeChanged(state, { payload }) {
@@ -104,6 +114,7 @@ const recordingsSlice = createSlice({
       state.agent = 'ALL';
       state.page = 1;
       state.list = [];
+      state.fetchedCount = 0;
       state.loaded = false;
     },
   },

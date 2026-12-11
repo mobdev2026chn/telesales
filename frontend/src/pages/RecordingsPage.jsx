@@ -12,9 +12,9 @@ import PageHeader from '../components/common/PageHeader';
 import Pager from '../components/common/Pager';
 import RangeCalendarControl from '../components/common/RangeCalendarControl';
 import UserLink from '../components/common/UserLink';
-import { CALL_RANGE_OPTIONS, CRIT, LEADERBOARD_TYPE_OPTIONS, REC_FILTERS, REC_PAGE_SIZE } from '../data/constants';
+import { CALL_RANGE_OPTIONS, CRIT, REC_FILTERS, REC_PAGE_SIZE } from '../data/constants';
 import { setRecFilter, setRecordingDraft, setRecPage } from '../redux/slices/recordingsSlice';
-import { selectRecsQueryKey, selectScope } from '../redux/selectors';
+import { selectRecsQueryKey, selectScope, selectTypeFilterOptions } from '../redux/selectors';
 import { recordingAudioUrl } from '../utils/api';
 import { currentAudioEl, handoffToDock, onAnyAudioPlay, playCallAudioDirect, retryExpiredAudio, setPlaylist, syncAudioControls } from '../utils/audioController';
 import { exportRows } from '../utils/excel';
@@ -36,6 +36,7 @@ export default function RecordingsPage() {
   const queryKey = useSelector(selectRecsQueryKey);
   const authUser = useSelector(s => s.auth.authUser);
   const { users, scoped, isCallInScope } = useSelector(selectScope);
+  const typeFilterOptions = useSelector(selectTypeFilterOptions);
   const topRef = useRef(null);
   const typeValue = rs.typeFilter || 'ALL';
   const scopedByType = useMemo(
@@ -87,7 +88,7 @@ export default function RecordingsPage() {
     } else if (typeValue !== 'ALL') {
       recs = recs.filter(c => scopedByType.some(u => callBelongsTo(c, u)));
     }
-    if (rs.customFrom && rs.customTo) {
+    if (rs.customFrom || rs.customTo) {
       recs = recs.slice().sort((a, b) => (a.ts ? a.ts.getTime() : 0) - (b.ts ? b.ts.getTime() : 0));
     }
     return recs;
@@ -206,7 +207,7 @@ export default function RecordingsPage() {
             value={typeValue}
             onChange={(v) => changeRecType(v)}
             popupMatchSelectWidth={false}
-            options={LEADERBOARD_TYPE_OPTIONS}
+            options={typeFilterOptions}
           />
           <label htmlFor="recAgentFilter" className="visually-hidden">Agent</label>
           <Select id="recAgentFilter" className="toolbar-ant-select" value={agentValid ? rs.agent : 'ALL'} onChange={(v) => changeRecAgent(v)}
@@ -218,7 +219,7 @@ export default function RecordingsPage() {
       <RecordingProblems range={rs.range} customFrom={rs.customFrom} customTo={rs.customTo} queryKey={queryKey} />
       <div className="stack" style={{ gap: 'var(--ds-space-4)' }}>{listBody}</div>
       <Pager className="pager-bar" label={`PAGE ${pg.page} / ${pg.totalPages} · ${recs.length} RECORDINGS`} page={pg.page} totalPages={pg.totalPages} onPage={changePage}>
-        {rs.hasMore && <Chip icon={<Icon name="history" size="sm" />} onClick={() => fetchRecordings(true)}>Load older</Chip>}
+        {rs.hasMore && <Chip icon={<Icon name="history" size="sm" />} onClick={() => fetchRecordings(true)}>{(rs.customFrom || rs.customTo) ? 'Load more' : 'Load older'}</Chip>}
       </Pager>
     </div>
   );

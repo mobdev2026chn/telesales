@@ -17,7 +17,7 @@ import { fetchLeads } from './leadActions';
 import { fetchRecordings } from './recordingActions';
 import { fetchDashboard, fetchLeaderboard } from './statsActions';
 import { fetchUserDetail } from './userDetailActions';
-import { fetchTodayStats, fetchUsers } from './userActions';
+import { fetchEmployeeTypes, fetchTodayStats, fetchUsers } from './userActions';
 
 const { dispatch, getState } = store;
 
@@ -33,7 +33,7 @@ export async function syncWithBackend(opts = {}) {
   try {
     // Users first: scope for the dashboard / leaderboard requests depends on them
     await fetchUsers();
-    const jobs = [fetchCalls(false), fetchLeads(), fetchRecordings(false), fetchTodayStats(), fetchDemos(), fetchDashboard()];
+    const jobs = [fetchEmployeeTypes(), fetchCalls(false), fetchLeads(), fetchRecordings(false), fetchTodayStats(), fetchDemos(), fetchDashboard()];
     if (getState().ui.tab === 'lb') jobs.push(fetchLeaderboard());
     else dispatch(lbInvalidated());   // refetched when the page is opened
     await Promise.allSettled(jobs);

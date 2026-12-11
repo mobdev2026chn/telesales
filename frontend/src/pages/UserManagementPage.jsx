@@ -15,16 +15,17 @@ import PageHeader from '../components/common/PageHeader';
 import Pager from '../components/common/Pager';
 import PasswordField from '../components/common/PasswordField';
 import UserLink from '../components/common/UserLink';
-import { DEFAULT_DAILY_TARGET, EMPLOYEE_TYPE_OPTIONS, EMPLOYEE_TYPE_LABELS, HEAD_ROLES, ROLE_OPTIONS, TREE_FILTERS, USER_LIST_PAGE_SIZE } from '../data/constants';
+import { DEFAULT_DAILY_TARGET, HEAD_ROLES, ROLE_OPTIONS, TREE_FILTERS, USER_LIST_PAGE_SIZE } from '../data/constants';
 import { PATHS } from '../data/navigation';
 import { closeUserForm, setTreeFilter, setUserView, toggleUserForm } from '../redux/slices/uiSlice';
-import { selectScope } from '../redux/selectors';
+import { selectEmployeeTypeLabels, selectEmployeeTypeOptions, selectScope } from '../redux/selectors';
+import { formatEmployeeTypeLabel, normalizeEmployeeTypeKey, RESERVED_TYPE_KEYS } from '../utils/employeeTypes';
 import { formatPhone, last10, roleLabel } from '../utils/format';
 import { byRankThenName, isHead, roleRank, statsFor } from '../utils/scope';
 import { appPresence, presenceTitle } from '../utils/stats';
 import { paginate } from '../utils/table';
 import { viewAsUser } from '../utils/actions/syncActions';
-import { approveUser, deleteUser, rejectUser, saveUser } from '../utils/actions/userActions';
+import { approveUser, createEmployeeType, deleteEmployeeType, deleteUser, rejectUser, saveUser } from '../utils/actions/userActions';
 
 const LIST_COLS = '1fr 1.45fr 1.05fr 0.85fr 1fr 1fr 0.75fr 0.7fr 1.05fr 1.35fr';
 
@@ -32,6 +33,7 @@ export default function UserManagementPage() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const scope = useSelector(selectScope);
+  const employeeTypeLabels = useSelector(selectEmployeeTypeLabels);
   const { users, visible, me, isRealAdmin: admin, authId } = scope;
   const usersState = useSelector(s => s.users);
   const { userForm, userView, treeFilter } = useSelector(s => s.ui);
@@ -88,7 +90,7 @@ export default function UserManagementPage() {
           <span className="cell-email" style={{ wordBreak: 'break-all' }}>{u.email || '—'}</span>
           <span className="cell-phone-number">{formatPhone(u.phone)}</span>
           <span><RoleBadge role={u.role} /></span>
-          <span><span className="role-badge" style={{ background: 'var(--ds-paper)', border: '1px solid var(--ds-border)', fontSize: '11px', fontWeight: 600, padding: '2px 6px', borderRadius: '4px' }}>{EMPLOYEE_TYPE_LABELS[u.employeeType] || u.employeeType || 'Sales Team'}</span></span>
+          <span><span className="role-badge" style={{ background: 'var(--ds-paper)', border: '1px solid var(--ds-border)', fontSize: '11px', fontWeight: 600, padding: '2px 6px', borderRadius: '4px' }}>{employeeTypeLabels[u.employeeType] || formatEmployeeTypeLabel(u.employeeType) || 'Sales Team'}</span></span>
           <span className="cell-muted">{mgrUser ? <UserLink user={mgrUser} label={mgrName} /> : mgrName}</span>
           <span className="tabular">{isAgent ? `${u.target}/day` : '—'}</span>
           <span className="tabular">
@@ -169,12 +171,11 @@ export default function UserManagementPage() {
         )}
       </div>
 
-      {userForm.open && !userForm.editingId && <UserForm key={userForm.seq} editingId={null} scope={scope} />}
-
       <Modal
-        open={Boolean(userForm.open && userForm.editingId)}
+        open={Boolean(userForm.open)}
         title={(() => {
-          const eu = userForm.editingId ? users.find(x => x.id === userForm.editingId) : null;
+          if (!userForm.editingId) return 'ADD NEW TEAM MEMBER';
+          const eu = users.find(x => x.id === userForm.editingId);
           return eu ? `EDIT ${eu.name.toUpperCase()}` : 'EDIT USER';
         })()}
         onCancel={() => dispatch(closeUserForm())}
@@ -182,7 +183,7 @@ export default function UserManagementPage() {
         width={720}
         destroyOnHidden
       >
-        {userForm.open && userForm.editingId && (
+        {userForm.open && (
           <UserForm key={userForm.seq} editingId={userForm.editingId} scope={scope} inModal />
         )}
       </Modal>
@@ -262,15 +263,19 @@ export default function UserManagementPage() {
 // Add / Edit form
 function UserForm({ editingId, scope, inModal = false }) {
   const dispatch = useDispatch();
+  const typeOptions = useSelector(selectEmployeeTypeOptions);
   const { users, visible, me, isRealAdmin: admin, realRole } = scope;
   const editUser = editingId ? users.find(x => x.id === editingId) : null;
   // Managers this person may report to (only an admin may pick "top level")
   const mgrChoices = visible.filter(u => u.id !== editingId && isHead(u)).sort(byRankThenName);
   const firstMgr = admin ? '' : (mgrChoices[0] ? mgrChoices[0].id : '');
+  const initialEmployeeType = editUser && typeOptions.some(o => o.value === editUser.employeeType)
+    ? editUser.employeeType
+    : 'sales_team';
 
   const [form, setForm] = useState(() => (editUser ? {
     name: editUser.name, email: editUser.email, phone: editUser.phone || '', password: '',
-    role: editUser.role, employeeType: editUser.employeeType || 'sales_team', mgr: editUser.mgr || firstMgr, target: String(editUser.target),
+    role: editUser.role, employeeType: initialEmployeeType, mgr: editUser.mgr || firstMgr, target: String(editUser.target),
   } : {
     name: '', email: '', phone: '', password: '', role: 'CALLER', employeeType: 'sales_team',
     mgr: (me.role !== 'ADMIN' && mgrChoices.some(m => m.id === me.id)) ? me.id : firstMgr,
@@ -278,7 +283,13 @@ function UserForm({ editingId, scope, inModal = false }) {
   }));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [typeSelectOpen, setTypeSelectOpen] = useState(false);
+  const [addingType, setAddingType] = useState(false);
+  const [newTypeName, setNewTypeName] = useState('');
+  const [addingTypeBusy, setAddingTypeBusy] = useState(false);
+  const [deletingType, setDeletingType] = useState('');
   const nameRef = useRef(null);
+  const newTypeInputRef = useRef(null);
   const set = (k) => (v) => setForm(f => ({ ...f, [k]: v }));
   const ev = (k) => (e) => set(k)(e.target.value);
 
@@ -287,11 +298,54 @@ function UserForm({ editingId, scope, inModal = false }) {
     return () => clearTimeout(t);
   }, []);
 
+  useEffect(() => {
+    if (!addingType) return undefined;
+    const t = setTimeout(() => { try { newTypeInputRef.current.focus(); } catch { /* ignore */ } }, 30);
+    return () => clearTimeout(t);
+  }, [addingType]);
+
+  const handleDeleteType = async (value, label) => {
+    if (!value || value === 'sales_team' || deletingType) return;
+    const assignedCount = users.filter((u) => u.employeeType === value).length;
+    if (assignedCount > 0 && !window.confirm(`${assignedCount} user(s) use "${label}". Delete this type and switch them to Sales Team?`)) {
+      return;
+    }
+    setError('');
+    setDeletingType(value);
+    const res = await deleteEmployeeType(value, label);
+    setDeletingType('');
+    if (!res.ok) {
+      setError(res.error || 'Could not delete type.');
+      return;
+    }
+    if (form.employeeType === value) set('employeeType')('sales_team');
+  };
+
+  const confirmNewType = async () => {
+    const label = newTypeName.trim();
+    const key = normalizeEmployeeTypeKey(label);
+    if (!label) return setError('Enter a type name.');
+    if (!key || RESERVED_TYPE_KEYS.has(key)) return setError('That type name is reserved.');
+
+    setError('');
+    setAddingTypeBusy(true);
+    const res = await createEmployeeType(label);
+    setAddingTypeBusy(false);
+    if (!res.ok || !res.type) return setError(res.error || 'Could not add type.');
+
+    set('employeeType')(res.type.value);
+    setAddingType(false);
+    setNewTypeName('');
+    return undefined;
+  };
+
   const save = async () => {
     const name = form.name.trim();
     const email = form.email.trim();
     const phone = form.phone.trim();
-    const { password, role, employeeType, mgr } = form;
+    const { password, role, mgr } = form;
+    let { employeeType } = form;
+    let employeeTypeLabel = '';
     const rawTarget = form.target.trim();
     const target = rawTarget === '' ? (role === 'CALLER' ? DEFAULT_DAILY_TARGET : 0) : Number(rawTarget);
 
@@ -304,6 +358,23 @@ function UserForm({ editingId, scope, inModal = false }) {
     if (!Number.isFinite(target) || target < 0 || target > 1000) return setError('Target must be a number between 0 and 1000.');
     if (role === 'ADMIN' && !admin) return setError('Only an admin can create or promote an admin.');
 
+    if (addingType && newTypeName.trim()) {
+      const label = newTypeName.trim();
+      const key = normalizeEmployeeTypeKey(label);
+      if (!key || RESERVED_TYPE_KEYS.has(key)) return setError('That type name is reserved.');
+      setBusy(true);
+      const created = await createEmployeeType(label);
+      if (!created.ok || !created.type) {
+        setBusy(false);
+        return setError(created.error || 'Could not add type.');
+      }
+      employeeType = created.type.value;
+      employeeTypeLabel = created.type.label;
+      set('employeeType')(employeeType);
+      setAddingType(false);
+      setNewTypeName('');
+    }
+
     const mgrUser = users.find(x => x.id === mgr);
     const payload = {
       name,
@@ -311,6 +382,7 @@ function UserForm({ editingId, scope, inModal = false }) {
       phone,
       role: role.toLowerCase(),
       employeeType: employeeType || 'sales_team',
+      ...(employeeTypeLabel ? { employeeTypeLabel } : {}),
       dailyTarget: Math.round(target),
       managerId: mgr || '',
       managerName: mgrUser ? mgrUser.name : '',
@@ -354,9 +426,108 @@ function UserForm({ editingId, scope, inModal = false }) {
             options={ROLE_OPTIONS.map(o => ({ ...o, disabled: roleDisabled(o.value) }))} />
         </div>
         <div>
-          <label className="user-form-label" htmlFor="fUserType">Type</label>
-          <Select id="fUserType" className="form-ant-select" value={form.employeeType} onChange={set('employeeType')}
-            options={EMPLOYEE_TYPE_OPTIONS} />
+          <label className="user-form-label" htmlFor={addingType ? 'fUserTypeCustom' : 'fUserType'}>Type</label>
+          {addingType ? (
+            <div className="type-add-inline">
+              <Input
+                id="fUserTypeCustom"
+                ref={newTypeInputRef}
+                placeholder="Enter type name"
+                maxLength={60}
+                value={newTypeName}
+                disabled={addingTypeBusy || busy}
+                onChange={(e) => setNewTypeName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    confirmNewType();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setAddingType(false);
+                    setNewTypeName('');
+                  }
+                }}
+              />
+              <Button
+                type="primary"
+                onClick={confirmNewType}
+                loading={addingTypeBusy}
+                disabled={busy}
+              >
+                Add
+              </Button>
+              <Button
+                icon={<Icon name="x" size="sm" />}
+                aria-label="Cancel custom type"
+                disabled={addingTypeBusy || busy}
+                onClick={() => {
+                  setAddingType(false);
+                  setNewTypeName('');
+                }}
+              />
+            </div>
+          ) : (
+            <Select
+              id="fUserType"
+              className="form-ant-select"
+              value={form.employeeType}
+              open={typeSelectOpen}
+              onOpenChange={setTypeSelectOpen}
+              onChange={(v) => {
+                set('employeeType')(v);
+                setTypeSelectOpen(false);
+              }}
+              options={typeOptions}
+              optionRender={(option) => (
+                <div className="type-select-option-row">
+                  <span className="type-select-option-label">{option.label}</span>
+                  {option.value === 'sales_team' ? (
+                    <span className="type-select-option-default">Default</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="type-select-delete-btn"
+                      aria-label={`Delete ${option.label}`}
+                      title={`Delete ${option.label}`}
+                      disabled={deletingType === option.value}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                      }}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        handleDeleteType(option.value, option.label);
+                      }}
+                    >
+                      <Icon name="delete" size="sm" />
+                    </button>
+                  )}
+                </div>
+              )}
+              popupRender={(menu) => (
+                <>
+                  {menu}
+                  <div className="type-select-footer">
+                    <button
+                      type="button"
+                      className="type-select-add-btn"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        setTypeSelectOpen(false);
+                        setAddingType(true);
+                        setNewTypeName('');
+                        setError('');
+                      }}
+                    >
+                      <Icon name="plus" size="sm" />
+                      <span>Add</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            />
+          )}
         </div>
         <div>
           <label className="user-form-label" htmlFor="fUserMgr">Reports to</label>

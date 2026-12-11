@@ -1,7 +1,11 @@
 // USERS: load the team, today's numbers, add / edit / delete, profile fields and photo
 import { setViewAs } from '../../redux/slices/authSlice';
+import { setDashTypeFilter } from '../../redux/slices/dashboardSlice';
+import { setLbTypeFilter } from '../../redux/slices/leaderboardSlice';
+import { setPhTypeFilter } from '../../redux/slices/phoneHealthSlice';
+import { recTypeChanged } from '../../redux/slices/recordingsSlice';
 import {
-  todayFailed, todayLoaded, userMerged, userPatched, userRemoved, usersFailed, usersLoaded,
+  employeeTypeAdded, employeeTypeReassigned, employeeTypesLoaded, todayFailed, todayLoaded, userMerged, userPatched, userRemoved, usersFailed, usersLoaded,
 } from '../../redux/slices/usersSlice';
 import store from '../../redux/store';
 import { safeImage } from '../format';
@@ -17,10 +21,50 @@ export async function fetchUsers() {
     const list = json.users || (Array.isArray(json) ? json : []);
     const users = linkManagers(list.map(mapUser).filter(u => u.id), list);
     dispatch(usersLoaded(users));
+    if (Array.isArray(json.employeeTypes)) dispatch(employeeTypesLoaded(json.employeeTypes));
     const { viewAsId } = getState().auth;
     if (viewAsId && !users.some(u => u.id === viewAsId)) dispatch(setViewAs(null));
   } catch (e) {
     dispatch(usersFailed(e.message));
+  }
+}
+
+export async function fetchEmployeeTypes() {
+  try {
+    const json = await userService.listTypes();
+    if (Array.isArray(json.types)) dispatch(employeeTypesLoaded(json.types));
+  } catch {
+    // Non-fatal: built-in and user-derived types remain available
+  }
+}
+
+export async function createEmployeeType(label) {
+  try {
+    const json = await userService.createType({ label });
+    if (Array.isArray(json.types)) dispatch(employeeTypesLoaded(json.types));
+    else if (json.type) dispatch(employeeTypeAdded(json.type));
+    return { ok: true, type: json.type };
+  } catch (err) {
+    return { error: err.network ? 'Could not reach the server — type was not saved.' : (err.message || 'Could not add type.') };
+  }
+}
+
+export async function deleteEmployeeType(value, label) {
+  try {
+    const json = await userService.removeType(value);
+    if (Array.isArray(json.types)) dispatch(employeeTypesLoaded(json.types));
+    dispatch(employeeTypeReassigned(value));
+    const s = getState();
+    if (s.dashboard.typeFilter === value) dispatch(setDashTypeFilter('ALL'));
+    if (s.leaderboard.typeFilter === value) dispatch(setLbTypeFilter('ALL'));
+    if (s.phoneHealth.typeFilter === value) dispatch(setPhTypeFilter('ALL'));
+    if (s.recordings.typeFilter === value) dispatch(recTypeChanged('ALL'));
+    notify(`✓ DELETED TYPE ${String(label || value).toUpperCase()}`);
+    return { ok: true, types: json.types };
+  } catch (err) {
+    const msg = err.network ? 'Could not reach the server — type was not deleted.' : (err.message || 'Could not delete type.');
+    notify(`⚠️ ${msg.toUpperCase()}`);
+    return { error: msg };
   }
 }
 

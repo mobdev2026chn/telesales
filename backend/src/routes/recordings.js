@@ -410,17 +410,31 @@ router.get(['/api/recordings', '/api/admin/recordings'], async (req, res) => {
     }
     const scopeQuery = conditions.length === 1 ? conditions[0] : { $and: conditions };
 
+    const sortDir = String(req.query.sort || '').toLowerCase() === 'asc' ? 1 : -1;
     const beforeDate = parseDate(before);
-    const pageQuery = beforeDate ? { $and: [scopeQuery, { createdAt: { $lt: beforeDate } }] } : scopeQuery;
+    const afterDate = parseDate(req.query.after);
+    const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
     const limit = parseLimit(req.query.limit, 500, 2000);
 
-    const rows = await Recording.aggregate([
-      { $match: pageQuery },
-      { $sort: { createdAt: -1 } },
+    const pipeline = [
+      { $match: scopeQuery },
+      { $addFields: { _sortTs: { $ifNull: ['$callStartedAt', '$createdAt'] } } },
+    ];
+    if (sortDir === 1) {
+      if (afterDate) pipeline.push({ $match: { _sortTs: { $gt: afterDate } } });
+      pipeline.push({ $sort: { _sortTs: 1, _id: 1 } });
+      if (offset > 0) pipeline.push({ $skip: offset });
+    } else {
+      if (beforeDate) pipeline.push({ $match: { createdAt: { $lt: beforeDate } } });
+      pipeline.push({ $sort: { createdAt: -1 } });
+    }
+    pipeline.push(
       { $limit: limit + 1 },
       { $addFields: { hasAudioData: { $gt: [{ $ifNull: ['$audioData', ''] }, ''] } } },
-      { $project: { audioData: 0 } },
-    ]);
+      { $project: { audioData: 0, _sortTs: 0 } },
+    );
+
+    const rows = await Recording.aggregate(pipeline);
     const hasMore = rows.length > limit;
     const page = rows.slice(0, limit);
     const talkSecondsByCall = await linkedCallTalkSeconds(page);

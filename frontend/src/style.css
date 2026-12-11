@@ -1296,6 +1296,82 @@ select.form-control, .select { cursor: pointer; padding-right: 8px; }
 #callAgentFilter, #recAgentFilter, #pipelineAgentFilter { min-width: 190px; }
 .page-actions .toolbar-ant-select, .quick-jump-box .toolbar-ant-select { min-width: 220px; }
 .form-ant-select { width: 100%; }
+.type-select-option-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+.type-select-option-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.type-select-option-default {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ds-text-3, #767D6E);
+  flex-shrink: 0;
+}
+.type-select-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ds-danger-dot, #D0453A);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.type-select-delete-btn:hover {
+  background: rgba(208, 69, 58, 0.12);
+  color: #B42318;
+}
+.type-select-delete-btn:disabled {
+  opacity: 0.45;
+  cursor: wait;
+}
+.type-select-footer {
+  padding: 6px 4px 2px;
+  margin-top: 4px;
+  border-top: 1px solid var(--ds-border-2, #E4E1D6);
+}
+.type-select-add-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--ds-paper, #F4F3EE);
+  color: var(--ds-ink, #10180C);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s ease;
+}
+.type-select-add-btn:hover {
+  background: var(--ds-lime-bg, #F2FBD6);
+}
+.type-add-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.type-add-inline .ant-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .upload-ant-select { flex: 1 1 200px; min-width: 0; }
 .upload-ant-select.is-half { flex: 1 1 140px; }
 .stage-ant-select { width: 100%; }

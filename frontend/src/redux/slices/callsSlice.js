@@ -4,7 +4,7 @@ import { CALL_RANGE_DAYS } from '../../data/constants';
 import { normalizeCustomRange } from '../../utils/periods';
 import { resetSession } from '../actions';
 
-const emptyMeta = () => ({ total: 0, hasMore: false, oldest: null });
+const emptyMeta = () => ({ total: 0, hasMore: false, oldest: null, fetchedCount: 0 });
 
 const initialState = {
   list: [],
@@ -29,7 +29,7 @@ const callsSlice = createSlice({
   reducers: {
     callsRequested(state, { payload }) { state.reqId = payload; },
     callsLoaded(state, { payload }) {
-      const { append, list, total, hasMore, scopeKey } = payload;
+      const { append, list, rawCount, total, hasMore, scopeKey } = payload;
       let next;
       if (append) {
         const seen = new Set(state.list.map(c => c.id));
@@ -37,10 +37,13 @@ const callsSlice = createSlice({
       } else {
         next = list;
       }
-      next.sort((a, b) => b.ts - a.ts);
+      const sortAsc = Boolean(state.customFrom || state.customTo);
+      next.sort((a, b) => (sortAsc ? (a.ts - b.ts) : (b.ts - a.ts)));
       const oldest = next.length ? next[next.length - 1].ts.toISOString() : null;
+      const batchRaw = Number(rawCount) || list.length;
+      const fetchedCount = append ? (state.meta.fetchedCount || 0) + batchRaw : batchRaw;
       state.list = next;
-      state.meta = { total: Number(total) || next.length, hasMore: !!hasMore, oldest };
+      state.meta = { total: Number(total) || next.length, hasMore: !!hasMore, oldest, fetchedCount };
       state.scopeKey = scopeKey;
       state.error = null;
       state.loaded = true;

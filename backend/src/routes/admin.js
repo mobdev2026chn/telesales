@@ -4,7 +4,16 @@ const express = require('express');
 const router = express.Router();
 const CallLog = require('../models/CallLog');
 const Employee = require('../models/Employee');
+const EmployeeType = require('../models/EmployeeType');
 const Lead = require('../models/Lead');
+const {
+  DEFAULT_EMPLOYEE_TYPES,
+  RESERVED_TYPE_KEYS,
+  normalizeEmployeeTypeKey,
+  formatEmployeeTypeLabel,
+  ensureEmployeeTypeExists,
+  listAllEmployeeTypes,
+} = require('../utils/employeeTypes');
 const { hashPassword, forgetProfile } = require('../middleware/auth');
 const { getPeriodRange, aggregateCallStats, findCallerStats, buildDedupKey } = require('../services/callStats');
 const { resolveScope, callLogQueryFor, leadQueryFor, MANAGER_ROLES } = require('../services/scope');
@@ -222,13 +231,20 @@ router.get('/calls', async (req, res) => {
       conditions.push({ $or: [{ callerName: re }, { contactName: re }, { phoneNumber: re }] });
     }
     const query = and(...conditions);
+    const sortDir = String(req.query.sort || '').toLowerCase() === 'asc' ? 1 : -1;
     const before = parseDate(req.query.before);
-    const pageQuery = before ? and(query, { timestamp: { $lt: before } }) : query;
+    const after = parseDate(req.query.after);
+    const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
+    let pageQuery = query;
+    if (sortDir === 1 && after) pageQuery = and(query, { timestamp: { $gt: after } });
+    else if (sortDir === -1 && before) pageQuery = and(query, { timestamp: { $lt: before } });
     const limit = parseLimit(req.query.limit, 1000, 5000);
 
     // Total counted exactly like the dashboard (aggregateCallStats): legacy duplicate rows count once
+    let findQ = CallLog.find(pageQuery).sort({ timestamp: sortDir, _id: sortDir });
+    if (sortDir === 1 && offset > 0) findQ = findQ.skip(offset);
     const [rawCalls, totalAgg] = await Promise.all([
-      CallLog.find(pageQuery).sort({ timestamp: -1, _id: -1 }).limit(limit + 1).lean(),
+      findQ.limit(limit + 1).lean(),
       CallLog.aggregate([
         { $match: query },
         { $group: { _id: { c: '$callerPhone', p: '$phoneNumber', t: '$timestamp' } } },
@@ -237,6 +253,7 @@ router.get('/calls', async (req, res) => {
     ]);
     const total = totalAgg.length ? totalAgg[0].n : 0;
     const hasMore = rawCalls.length > limit;
+    const rawCount = Math.min(rawCalls.length, limit);
 
     const byId = new Map(scope.employees.map(e => [e.id, e]));
     const byPhone = new Map(scope.employees.filter(e => last10(e.phone)).map(e => [last10(e.phone), e]));
@@ -272,7 +289,7 @@ router.get('/calls', async (req, res) => {
       });
     }
 
-    res.json({ success: true, count: calls.length, total, hasMore, calls });
+    res.json({ success: true, count: calls.length, rawCount, total, hasMore, calls });
   } catch (err) {
     serverError(res, err, 'admin.calls');
   }
@@ -301,11 +318,105 @@ async function managerNameFor(managerId) {
   return mgr ? mgr.name : '';
 }
 
+// GET /api/admin/employee-types — all signed-in users (filter dropdowns & User Management)
+router.get('/employee-types', async (req, res) => {
+  try {
+    const types = await listAllEmployeeTypes();
+    res.json({ success: true, types });
+  } catch (err) {
+    serverError(res, err, 'admin.employeeTypes.list');
+  }
+});
+
+// POST /api/admin/employee-types — managers; creates a custom employee type
+router.post('/employee-types', async (req, res) => {
+  try {
+    const rawLabel = typeof (req.body && req.body.label) === 'string'
+      ? req.body.label.trim()
+      : (typeof (req.body && req.body.name) === 'string' ? req.body.name.trim() : '');
+    if (!rawLabel) {
+      return res.status(400).json({ success: false, message: 'Type name is required' });
+    }
+    if (rawLabel.length > 60) {
+      return res.status(400).json({ success: false, message: 'Type name must be 60 characters or less' });
+    }
+    const key = normalizeEmployeeTypeKey(rawLabel);
+    if (!key || RESERVED_TYPE_KEYS.has(key)) {
+      return res.status(400).json({ success: false, message: 'That type name is reserved' });
+    }
+
+    const builtIn = DEFAULT_EMPLOYEE_TYPES.find((t) => t.value === key);
+    let createdType;
+    if (key === 'sales_team') {
+      createdType = builtIn;
+    } else {
+      const existing = await EmployeeType.findOne({ value: key }).lean();
+      const nextLabel = (existing && !existing.deleted && existing.label) ? existing.label : rawLabel;
+      const doc = await EmployeeType.findOneAndUpdate(
+        { value: key },
+        { $set: { deleted: false, label: nextLabel }, $setOnInsert: { value: key } },
+        { upsert: true, new: true },
+      ).lean();
+      createdType = { value: doc.value, label: doc.label };
+    }
+
+    const types = await listAllEmployeeTypes();
+    const io = req.app.get('io');
+    if (io) io.emit('employeeTypesUpdated', { types });
+    res.status(201).json({ success: true, type: createdType, types });
+  } catch (err) {
+    serverError(res, err, 'admin.employeeTypes.create');
+  }
+});
+
+// DELETE /api/admin/employee-types/:value — managers; deletes a type and moves its users to Sales Team
+router.delete('/employee-types/:value', async (req, res) => {
+  try {
+    const key = normalizeEmployeeTypeKey(req.params.value);
+    if (!key || RESERVED_TYPE_KEYS.has(key)) {
+      return res.status(400).json({ success: false, message: 'Invalid type' });
+    }
+    if (key === 'sales_team') {
+      return res.status(400).json({ success: false, message: 'Default type Sales Team cannot be deleted' });
+    }
+
+    if (key === 'project_coordinator') {
+      await EmployeeType.findOneAndUpdate(
+        { value: 'project_coordinator' },
+        { $set: { value: 'project_coordinator', label: 'Project Coordinator', deleted: true } },
+        { upsert: true, new: true },
+      );
+    } else {
+      await EmployeeType.deleteOne({ value: key });
+    }
+
+    const reassigned = await Employee.updateMany(
+      { employeeType: key },
+      { $set: { employeeType: 'sales_team' } },
+    );
+
+    const types = await listAllEmployeeTypes();
+    const io = req.app.get('io');
+    if (io) io.emit('employeeTypesUpdated', { types, deleted: key });
+    res.json({
+      success: true,
+      deleted: key,
+      reassignedCount: reassigned.modifiedCount || 0,
+      types,
+    });
+  } catch (err) {
+    serverError(res, err, 'admin.employeeTypes.delete');
+  }
+});
+
 // GET /api/admin/users — managers (never returns passwords)
 router.get('/users', async (req, res) => {
   try {
-    const users = await Employee.find().sort({ createdAt: -1 });
-    res.json({ success: true, count: users.length, users });
+    const [users, employeeTypes] = await Promise.all([
+      Employee.find().sort({ createdAt: -1 }),
+      listAllEmployeeTypes(),
+    ]);
+    res.json({ success: true, count: users.length, users, employeeTypes });
   } catch (err) {
     serverError(res, err, 'admin.users.list');
   }
@@ -320,8 +431,9 @@ router.post('/users', async (req, res) => {
     const password = typeof b.password === 'string' ? b.password : '';
     const email = typeof b.email === 'string' && b.email.trim() ? b.email.toLowerCase().trim() : undefined;
     const role = b.role ? String(b.role).toLowerCase() : 'caller';
-    const EMPLOYEE_TYPES = ['sales_team', 'project_coordinator', 'others'];
-    const employeeType = b.employeeType && EMPLOYEE_TYPES.includes(String(b.employeeType).toLowerCase()) ? String(b.employeeType).toLowerCase() : 'sales_team';
+    const employeeType = b.employeeType
+      ? await ensureEmployeeTypeExists(b.employeeType, b.employeeTypeLabel)
+      : 'sales_team';
 
     if (!name) return res.status(400).json({ success: false, message: 'Name is required' });
     if (last10(phone).length !== 10) return res.status(400).json({ success: false, message: 'A valid 10-digit phone number is required' });
@@ -413,9 +525,9 @@ router.put('/users/:id', async (req, res) => {
     }
     if (b.team !== undefined) set.team = String(b.team || '').trim() || DEFAULT_TEAM;
     if (b.employeeType !== undefined) {
-      const EMPLOYEE_TYPES = ['sales_team', 'project_coordinator', 'others'];
-      const et = String(b.employeeType).toLowerCase();
-      set.employeeType = EMPLOYEE_TYPES.includes(et) ? et : 'sales_team';
+      set.employeeType = b.employeeType
+        ? await ensureEmployeeTypeExists(b.employeeType, b.employeeTypeLabel)
+        : 'sales_team';
     }
     if (b.dailyTarget !== undefined && b.dailyTarget !== '') {
       const n = Number(b.dailyTarget);
@@ -572,6 +684,7 @@ router.get('/leaderboard', async (req, res) => {
         name: emp.name,
         phone: emp.phone,
         role: emp.role || 'caller',
+        employeeType: emp.employeeType || 'sales_team',
         team: emp.team || DEFAULT_TEAM,
         managerId: emp.managerId || '',
         managerName: emp.managerName || '',

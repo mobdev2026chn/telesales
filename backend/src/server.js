@@ -83,6 +83,9 @@ const ROUTE_RULES = [
   { test: (m, p) => /^\/(admin\/)?users?\/photo$|^\/admin\/users\/[^/]+\/photo$/.test(p), rule: requireAuth({ roles: ANY, legacy: true }) },
   // No legacy access: old app builds log in by downloading this list and checking passwords on the phone,
   // so they can no longer start NEW sessions. Already-signed-in old builds keep syncing via the rules below.
+  { test: (m, p) => m === 'GET' && p === '/admin/employee-types', rule: requireAuth({ roles: ANY }) },
+  { test: (m, p) => m === 'POST' && p === '/admin/employee-types', rule: requireAuth({ roles: MANAGERS }) },
+  { test: (m, p) => m === 'DELETE' && /^\/admin\/employee-types\/[^/]+$/.test(p), rule: requireAuth({ roles: MANAGERS }) },
   { test: (m, p) => m === 'GET' && p === '/admin/users', rule: requireAuth({ roles: MANAGERS }) },
   { test: (m, p) => /^\/admin\/users/.test(p), rule: requireAuth({ roles: MANAGERS }) },
   { test: (m, p) => m === 'GET' && p === '/admin/calls', rule: requireAuth({ roles: MANAGERS }) },

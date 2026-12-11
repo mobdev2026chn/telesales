@@ -19,13 +19,22 @@ export async function fetchCalls(append = false) {
   const queryTo = custom ? new Date(to.getTime() - 1) : to;
   const scopeKey = selectScope(state).scopeParam;
   let qs = `?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(queryTo.toISOString())}&limit=${CALLS_FETCH_LIMIT}${scopeKey}`;
-  if (append && state.calls.meta.oldest) qs += `&before=${encodeURIComponent(state.calls.meta.oldest)}`;
+  if (custom) qs += '&sort=asc';
+  if (append) {
+    if (custom) {
+      const offset = state.calls.meta.fetchedCount || state.calls.list.length;
+      if (offset > 0) qs += `&offset=${offset}`;
+    } else if (state.calls.meta.oldest) {
+      qs += `&before=${encodeURIComponent(state.calls.meta.oldest)}`;
+    }
+  }
   try {
     const json = await callService.list(qs);
     if (getState().calls.reqId !== reqId) return;   // a newer request was made meanwhile
     dispatch(callsLoaded({
       append,
       list: (json.calls || []).map(mapCall).filter(Boolean),
+      rawCount: json.rawCount,
       total: json.total,
       hasMore: json.hasMore,
       scopeKey,

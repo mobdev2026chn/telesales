@@ -18,6 +18,9 @@ export const authService = {
 
 export const userService = {
   list: () => apiFetch(ENDPOINTS.users),
+  listTypes: () => apiFetch(ENDPOINTS.employeeTypes),
+  createType: (body) => apiFetch(ENDPOINTS.employeeTypes, { method: 'POST', body }),
+  removeType: (value) => apiFetch(ENDPOINTS.employeeType(value), { method: 'DELETE' }),
   create: (payload) => apiFetch(ENDPOINTS.users, { method: 'POST', body: payload }),
   update: (id, payload) => apiFetch(ENDPOINTS.user(id), { method: 'PUT', body: payload }),
   approve: (id) => apiFetch(ENDPOINTS.userApprove(id), { method: 'POST', body: {} }),

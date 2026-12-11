@@ -1,11 +1,14 @@
 // Derived, memoised views of the store shared by every page
 import { createSelector } from '@reduxjs/toolkit';
+import { mergeEmployeeTypeOptions } from '../utils/employeeTypes';
 import {
   authId, buildScopeParam, getActiveUser, isDialable, isRealAdmin, makeCallInScope, makeLeadInScope,
   realRole, visibleUsers, whenParam,
 } from '../utils/scope';
 
 const selUsers = (s) => s.users.list;
+const selEmployeeTypes = (s) => s.users.employeeTypes;
+const selEmployeeTypesLoaded = (s) => s.users.employeeTypesLoaded;
 const selAuthUser = (s) => s.auth.authUser;
 const selViewAsId = (s) => s.auth.viewAsId;
 
@@ -32,6 +35,21 @@ export const selectScope = createSelector([selUsers, selAuthUser, selViewAsId], 
     isLeadInScope: makeLeadInScope(me, scoped),
   };
 });
+
+export const selectEmployeeTypeOptions = createSelector(
+  [selEmployeeTypes, selUsers, selEmployeeTypesLoaded],
+  (savedTypes, users, loaded) => mergeEmployeeTypeOptions(savedTypes, users, loaded),
+);
+
+export const selectTypeFilterOptions = createSelector(
+  [selectEmployeeTypeOptions],
+  (typeOptions) => [{ value: 'ALL', label: 'ALL TYPES' }, ...typeOptions],
+);
+
+export const selectEmployeeTypeLabels = createSelector(
+  [selectEmployeeTypeOptions],
+  (typeOptions) => Object.fromEntries(typeOptions.map((o) => [o.value, o.label])),
+);
 
 export const selectScopedLeads = createSelector(
   [(s) => s.leads.list, selectScope],

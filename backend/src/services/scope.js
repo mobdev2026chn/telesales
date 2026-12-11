@@ -99,9 +99,9 @@ async function resolveScope(req, params = null) {
   // Base: admin -> everyone, manager/jr_manager/team_leader -> own team
   let base = isAdmin ? await Employee.find({}).select(EMP_FIELDS).lean() : await teamOf(me);
 
-  // Narrow by employee type (sales_team, project_coordinator, others)
+  // Narrow by employee type (sales_team, project_coordinator, or custom types)
   const rawEmpType = q.employeeType || q.typeFilter || (
-    ['sales_team', 'project_coordinator', 'others', 'all'].includes(String(q.type || '').trim().toLowerCase()) ? q.type : ''
+    ['sales_team', 'project_coordinator', 'all'].includes(String(q.type || '').trim().toLowerCase()) ? q.type : ''
   );
   const typeNarrowed = !!(rawEmpType && !isAllValue(rawEmpType));
   if (typeNarrowed) {

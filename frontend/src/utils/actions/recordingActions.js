@@ -23,13 +23,19 @@ export async function fetchRecordings(append = false) {
     const { from, to, custom } = effectiveRangeBounds(rs, 0);
     const queryTo = custom ? new Date(to.getTime() - 1) : to;
     let qs = `?limit=${REC_FETCH_LIMIT}${query}&from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(queryTo.toISOString())}`;
+    if (custom) qs += '&sort=asc';
     const loadedList = state.recordings.list;
     if (append && loadedList.length) {
-      const oldest = loadedList.reduce((min, r) => {
-        const t = r.createdAt ? new Date(r.createdAt).getTime() : Infinity;
-        return t < min ? t : min;
-      }, Infinity);
-      if (isFinite(oldest)) qs += `&before=${encodeURIComponent(new Date(oldest).toISOString())}`;
+      if (custom) {
+        const offset = state.recordings.fetchedCount || loadedList.length;
+        qs += `&offset=${offset}`;
+      } else {
+        const oldest = loadedList.reduce((min, r) => {
+          const t = r.createdAt ? new Date(r.createdAt).getTime() : Infinity;
+          return t < min ? t : min;
+        }, Infinity);
+        if (isFinite(oldest)) qs += `&before=${encodeURIComponent(new Date(oldest).toISOString())}`;
+      }
     }
     const json = await recordingService.list(qs);
     if (getState().recordings.reqId !== reqId) return; // another agent / range was picked meanwhile

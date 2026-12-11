@@ -14,8 +14,7 @@ import PageHeader from '../components/common/PageHeader';
 import Progress from '../components/common/Progress';
 import SearchField from '../components/common/SearchField';
 import UserLink from '../components/common/UserLink';
-import { LEADERBOARD_TYPE_OPTIONS } from '../data/constants';
-import { selectPhKey } from '../redux/selectors';
+import { selectPhKey, selectTypeFilterOptions } from '../redux/selectors';
 import { setPhDays, setPhTypeFilter } from '../redux/slices/phoneHealthSlice';
 import { fmtTs, formatPhone, roleLabel, timeAgo } from '../utils/format';
 import { fetchPhoneHealth } from '../utils/actions/phoneHealthActions';
@@ -51,6 +50,7 @@ export default function PhoneHealthPage() {
   const dispatch = useDispatch();
   const ph = useSelector(s => s.phoneHealth);
   const key = useSelector(selectPhKey);
+  const typeFilterOptions = useSelector(selectTypeFilterOptions);
   const [search, setSearch] = useState('');
 
   const data = ph.data && ph.dataKey === key ? ph.data : null;
@@ -100,7 +100,7 @@ export default function PhoneHealthPage() {
           id="phTypeFilter"
           className="toolbar-ant-select"
           value={ph.typeFilter || 'ALL'}
-          options={LEADERBOARD_TYPE_OPTIONS}
+          options={typeFilterOptions}
           onChange={(v) => dispatch(setPhTypeFilter(v))}
           style={{ width: 175 }}
         />

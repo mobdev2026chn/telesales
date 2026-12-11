@@ -221,7 +221,7 @@ export default function CallLogPage() {
           onPage={(p) => dispatch(setCallPage(p))}
         >
           {calls.meta.hasMore && (
-            <Chip loading={loadingOlder} icon={<Icon name="history" size="sm" />} onClick={loadOlder}>{loadingOlder ? 'Loading…' : 'Load older'}</Chip>
+            <Chip loading={loadingOlder} icon={<Icon name="history" size="sm" />} onClick={loadOlder}>{loadingOlder ? 'Loading…' : ((calls.customFrom || calls.customTo) ? 'Load more' : 'Load older')}</Chip>
           )}
         </Pager>
       </div>
