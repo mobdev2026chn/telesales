@@ -170,6 +170,12 @@ function registerEvents(client) {
     fetchNotifications();
     fetchDashboard();
   });
+  client.on('leadReminder', (payload) => {
+    if (!payload) return;
+    notify(`⏰ REMINDER: ${payload.message || payload.title || 'Follow-up due'}`);
+    store.dispatch(notificationAdded(payload));
+    fetchNotifications();
+  });
   client.on('notificationCreated', (payload) => {
     if (!payload) return;
     store.dispatch(notificationAdded(payload));

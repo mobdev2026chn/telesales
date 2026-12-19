@@ -51,10 +51,12 @@ class MainActivity : FlutterActivity() {
     private val MAX_CALL_LOGS = 5000
     private val PERMISSION_REQ_CODE = 2001
     private val MEDIA_PERMISSION_REQ_CODE = 2002
+    private val NOTIFICATION_PERMISSION_REQ_CODE = 2003
     private val CALL_LOG_DEBOUNCE_MS = 1500L
 
     private var pendingPermissionResult: MethodChannel.Result? = null
     private var pendingMediaPermissionResult: MethodChannel.Result? = null
+    private var pendingNotificationPermissionResult: MethodChannel.Result? = null
     private var pendingRoleResult: MethodChannel.Result? = null
     private var methodChannel: MethodChannel? = null
     private var dialerMethodChannel: MethodChannel? = null
@@ -116,8 +118,29 @@ class MainActivity : FlutterActivity() {
                     val title = call.argument<String>("title") ?: "Alert"
                     val message = call.argument<String>("message") ?: ""
                     val id = (call.argument<Int>("id")) ?: 9110
+                    val notifId = call.argument<String>("notificationId") ?: ""
+                    if (notifId.isNotEmpty()) NotificationSync.markSeen(this, notifId)
                     CallMonitorStore.postAlert(this, id, title, message)
                     result.success(true)
+                }
+                "markNotificationSeen" -> {
+                    val notifId = call.argument<String>("notificationId") ?: ""
+                    if (notifId.isNotEmpty()) NotificationSync.markSeen(this, notifId)
+                    result.success(true)
+                }
+                "startNotificationSync" -> {
+                    val baseUrl = call.argument<String>("baseUrl") ?: ""
+                    if (baseUrl.isNotEmpty()) CallMonitorStore.setBaseUrl(this, baseUrl)
+                    NotificationSyncWorker.schedule(this)
+                    result.success(true)
+                }
+                "stopNotificationSync" -> {
+                    NotificationSyncWorker.cancel(this)
+                    NotificationSync.clearAll(this)
+                    result.success(true)
+                }
+                "ensureNotificationPermission" -> {
+                    requestNotificationPermission(result)
                 }
                 // ---- Call monitor (foreground service) ----
                 "startCallMonitor" -> {
@@ -343,6 +366,21 @@ class MainActivity : FlutterActivity() {
                 CallManager.setEventSink(null)
             }
         })
+    }
+
+    private fun requestNotificationPermission(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            result.success(true)
+            return
+        }
+        val perm = Manifest.permission.POST_NOTIFICATIONS
+        if (CallMonitorStore.hasPermission(this, perm)) {
+            result.success(true)
+            return
+        }
+        pendingNotificationPermissionResult?.success(false)
+        pendingNotificationPermissionResult = result
+        ActivityCompat.requestPermissions(this, arrayOf(perm), NOTIFICATION_PERMISSION_REQ_CODE)
     }
 
     private fun requestMediaPermission(result: MethodChannel.Result) {
@@ -1041,6 +1079,11 @@ class MainActivity : FlutterActivity() {
             val granted = CallMonitorStore.hasMediaPermission(this)
             pendingMediaPermissionResult?.success(granted)
             pendingMediaPermissionResult = null
+        } else if (requestCode == NOTIFICATION_PERMISSION_REQ_CODE) {
+            val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                CallMonitorStore.hasPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            pendingNotificationPermissionResult?.success(granted)
+            pendingNotificationPermissionResult = null
         }
     }
 

@@ -190,7 +190,12 @@ class CallMonitorService : Service() {
         heartbeat = Executors.newSingleThreadScheduledExecutor().also {
             // Each ping also retries any call that could not be sent yet (no internet at call end)
             // ...and checks that the phone has not switched the recording accessibility service off
-            it.scheduleWithFixedDelay({ sendHeartbeat(); schedulePush(0); A11yGuard.check(this) }, 0, HEARTBEAT_EVERY_SEC, java.util.concurrent.TimeUnit.SECONDS)
+            it.scheduleWithFixedDelay({
+                sendHeartbeat()
+                schedulePush(0)
+                A11yGuard.check(this)
+                try { NotificationSync.poll(this) } catch (_: Exception) {}
+            }, 0, HEARTBEAT_EVERY_SEC, java.util.concurrent.TimeUnit.SECONDS)
         }
     }
 

@@ -60,6 +60,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
   Widget build(BuildContext context) {
     final tele = Provider.of<TeleProvider>(context);
     final isManager = tele.currentRole == UserRole.manager && !tele.isManagerCallerMode;
+    final isTeamLeader = tele.currentUserRole.toLowerCase() == 'team_leader';
 
     // 1. Scoping Leads:
     // Caller: ONLY leads assigned to this caller
@@ -170,7 +171,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
                     '${filtered.length}',
                     style: AppTheme.headline(size: 28, color: AppTheme.greenNeon),
                   ),
-                  if (isManager) ...[
+                  if (isManager && !isTeamLeader) ...[
                     const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -317,7 +318,13 @@ class _LeadsScreenState extends State<LeadsScreen> {
                 ...filtered.map((lead) {
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 12),
-                    child: _buildLeadCard(context, lead, tele, isManager: isManager),
+                    child: _buildLeadCard(
+                      context,
+                      lead,
+                      tele,
+                      isManager: isManager,
+                      canEditLead: !isManager || isTeamLeader,
+                    ),
                   );
                 }),
             ],
@@ -451,7 +458,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
     );
   }
 
-  Widget _buildLeadCard(BuildContext context, LeadModel lead, TeleProvider tele, {required bool isManager}) {
+  Widget _buildLeadCard(BuildContext context, LeadModel lead, TeleProvider tele, {required bool isManager, bool canEditLead = false}) {
     final cleanPhone = lead.phone.replaceAll(RegExp(r'[^0-9]'), '');
     final last10 = cleanPhone.length >= 10 ? cleanPhone.substring(cleanPhone.length - 10) : cleanPhone;
 
@@ -542,8 +549,8 @@ class _LeadsScreenState extends State<LeadsScreen> {
 
     return GestureDetector(
       onTap: () {
-        if (!isManager) {
-          // Caller can view and edit status
+        if (canEditLead || !isManager) {
+          // Both Caller and Team Leader can edit lead status & set reminder date/reason
           LeadDetailSheet.show(context, {
             'id': lead.id,
             'name': lead.name,
@@ -551,9 +558,13 @@ class _LeadsScreenState extends State<LeadsScreen> {
             'status': lead.statusLabel,
             'note': lead.note,
             'attempts': displayAttempts,
+            'assignedTo': lead.assignedTo,
+            'assignedCallerId': lead.assignedCallerId,
+            'reminderAt': lead.reminderAt,
+            'reminderReason': lead.reminderReason,
           });
         } else {
-          // Manager has read-only monitoring view (No editing, as requested)
+          // Other managers have read-only monitoring view
           _showManagerReadOnlyLeadDialog(context, lead, displayAttempts, dateLabel);
         }
       },
@@ -605,21 +616,52 @@ class _LeadsScreenState extends State<LeadsScreen> {
                     style: AppTheme.mono(size: 9.5, color: AppTheme.muted),
                   ),
                   const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: badgeBg,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: AppTheme.ink900, width: 1.2),
-                    ),
-                    child: Text(
-                      badgeText,
-                      style: AppTheme.mono(
-                        size: 9,
-                        color: badgeFg,
-                        weight: FontWeight.w700,
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: badgeBg,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: AppTheme.ink900, width: 1.2),
+                        ),
+                        child: Text(
+                          badgeText,
+                          style: AppTheme.mono(
+                            size: 9,
+                            color: badgeFg,
+                            weight: FontWeight.w700,
+                          ),
+                        ),
                       ),
-                    ),
+                      if (lead.reminderAt != null)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: AppTheme.limeYellow.withValues(alpha: 0.45),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: AppTheme.ink900, width: 1),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.alarm_rounded, size: 11, color: AppTheme.ink900),
+                              const SizedBox(width: 4),
+                              Text(
+                                DateFormat('d MMM · h:mm a').format(lead.reminderAt!).toUpperCase(),
+                                style: AppTheme.mono(
+                                  size: 8.5,
+                                  color: AppTheme.ink900,
+                                  weight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
                   ),
                 ],
               ),

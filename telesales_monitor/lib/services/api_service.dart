@@ -617,16 +617,25 @@ class ApiService {
     LeadStatus? status,
     String? notes,
     bool logAttempt = false,
+    DateTime? reminderAt,
+    bool clearReminder = false,
+    String? reminderReason,
   }) async {
     if (leadId.isEmpty) return const ApiWriteResult(400, message: 'Missing lead id');
+    final body = <String, dynamic>{
+      if (status != null) 'status': leadStatusToWire(status),
+      'notes': ?notes,
+      if (logAttempt) 'logAttempt': true,
+      if (clearReminder)
+        'reminderAt': null
+      else if (reminderAt != null)
+        'reminderAt': reminderAt.toUtc().toIso8601String(),
+      'reminderReason': ?reminderReason,
+    };
     final sent = await _send(
       'PUT',
       '/admin/leads/${Uri.encodeComponent(leadId)}',
-      body: {
-        if (status != null) 'status': leadStatusToWire(status),
-        'notes': ?notes,
-        if (logAttempt) 'logAttempt': true,
-      },
+      body: body,
     );
     return _writeResult(sent);
   }

@@ -22,11 +22,18 @@ const LeadSchema = new mongoose.Schema({
   managerName: { type: String, default: '' },
   source: { type: String, default: '' },
   lastCallDate: { type: Date, default: null },
+  reminderAt: { type: Date, default: null },
+  reminderReason: { type: String, default: '' },
+  reminderStatus: { type: String, default: '' },
+  reminderSetById: { type: String, default: '' },
+  reminderSetByName: { type: String, default: '' },
+  reminderNotifiedAt: { type: Date, default: null },
   dateAdded: { type: Date, default: Date.now },
 }, { timestamps: true });
 
 // Non-unique on purpose: existing data may contain duplicates. Uniqueness is enforced in the application.
 LeadSchema.index({ phoneLast10: 1 });
+LeadSchema.index({ reminderNotifiedAt: 1, reminderAt: 1 });
 LeadSchema.pre('validate', function setPhoneLast10(next) {
   if (this.phone) this.phoneLast10 = String(this.phone).replace(/[^0-9]/g, '').slice(-10);
   next();

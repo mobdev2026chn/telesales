@@ -27,6 +27,8 @@ class LeadModel {
   String note;
   String assignedTo; // assigned caller name (display / legacy fallback)
   String assignedCallerId; // assigned caller user id (authoritative)
+  DateTime? reminderAt;
+  String reminderReason;
 
   LeadModel({
     required this.id,
@@ -39,6 +41,8 @@ class LeadModel {
     required this.note,
     this.assignedTo = '',
     this.assignedCallerId = '',
+    this.reminderAt,
+    this.reminderReason = '',
   });
 
   String get statusLabel {

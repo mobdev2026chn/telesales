@@ -58,6 +58,11 @@ class OutboxEntry {
   /// Lead update: count one call attempt.
   final bool logAttempt;
 
+  /// Lead update: optional reminder epoch ms (null = unchanged, unless [clearReminder] is true).
+  final int? reminderAtMs;
+  final bool clearReminder;
+  final String? reminderReason;
+
   /// Contact save: the contact name.
   final String name;
 
@@ -71,6 +76,9 @@ class OutboxEntry {
     this.status,
     this.notes,
     this.logAttempt = false,
+    this.reminderAtMs,
+    this.clearReminder = false,
+    this.reminderReason,
     this.name = '',
     required this.updatedAtMs,
   });
@@ -81,6 +89,9 @@ class OutboxEntry {
     String? status,
     String? notes,
     bool logAttempt = false,
+    DateTime? reminderAt,
+    bool clearReminder = false,
+    String? reminderReason,
     DateTime? now,
   }) =>
       OutboxEntry(
@@ -90,6 +101,9 @@ class OutboxEntry {
         status: status,
         notes: notes,
         logAttempt: logAttempt,
+        reminderAtMs: clearReminder ? null : reminderAt?.millisecondsSinceEpoch,
+        clearReminder: clearReminder,
+        reminderReason: reminderReason,
         updatedAtMs: (now ?? DateTime.now()).millisecondsSinceEpoch,
       );
 
@@ -119,6 +133,9 @@ class OutboxEntry {
     return null;
   }
 
+  DateTime? get reminderAt =>
+      reminderAtMs != null ? DateTime.fromMillisecondsSinceEpoch(reminderAtMs!) : null;
+
   /// [newer] applied on top of this entry: the latest value of each field wins; an attempt that
   /// is still waiting is kept.
   OutboxEntry mergedWith(OutboxEntry newer) => OutboxEntry(
@@ -128,6 +145,9 @@ class OutboxEntry {
         status: newer.status ?? status,
         notes: newer.notes ?? notes,
         logAttempt: logAttempt || newer.logAttempt,
+        reminderAtMs: newer.clearReminder ? null : (newer.reminderAtMs ?? reminderAtMs),
+        clearReminder: newer.clearReminder || (newer.reminderAtMs == null && clearReminder),
+        reminderReason: newer.clearReminder ? null : (newer.reminderReason ?? reminderReason),
         name: newer.name.isNotEmpty ? newer.name : name,
         updatedAtMs: newer.updatedAtMs > updatedAtMs ? newer.updatedAtMs : updatedAtMs,
       );
@@ -140,6 +160,9 @@ class OutboxEntry {
         status: status,
         notes: notes,
         logAttempt: false,
+        reminderAtMs: reminderAtMs,
+        clearReminder: clearReminder,
+        reminderReason: reminderReason,
         name: name,
         updatedAtMs: updatedAtMs,
       );
@@ -154,6 +177,9 @@ class OutboxEntry {
         'status': ?status,
         'notes': ?notes,
         if (logAttempt) 'logAttempt': true,
+        if (reminderAtMs != null) 'reminderAtMs': reminderAtMs,
+        if (clearReminder) 'clearReminder': true,
+        if (reminderReason != null) 'reminderReason': reminderReason,
         if (name.isNotEmpty) 'name': name,
         'updatedAtMs': updatedAtMs,
       };
@@ -162,6 +188,7 @@ class OutboxEntry {
   static OutboxEntry? fromJson(Map<String, dynamic> m) {
     final type = asString(m['type']);
     if (type != typeLead && type != typeContact) return null;
+    final rawRem = m['reminderAtMs'];
     final entry = OutboxEntry(
       type: type,
       leadId: asString(m['leadId']),
@@ -169,6 +196,9 @@ class OutboxEntry {
       status: m['status']?.toString(),
       notes: m['notes']?.toString(),
       logAttempt: asBool(m['logAttempt']),
+      reminderAtMs: rawRem is num ? rawRem.toInt() : null,
+      clearReminder: asBool(m['clearReminder']),
+      reminderReason: m['reminderReason']?.toString(),
       name: asString(m['name']),
       updatedAtMs: asInt(m['updatedAtMs']),
     );

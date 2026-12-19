@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/call_log_model.dart';
@@ -509,6 +510,7 @@ class TeleProvider extends ChangeNotifier {
     if (_isLoggedIn) {
       await _checkWorkSimForSession(); // verify the registered SIM before starting call recording
       _pushAutoRecordToNative();
+      _startNotificationSync();
       await fetchDeviceCallLogs();
       await fetchBackendData();
       CallRecordingChannel.retryUploads();
@@ -561,70 +563,119 @@ class TeleProvider extends ChangeNotifier {
     required String title,
     required String message,
     int? id,
+    String? notificationId,
   }) async {
     try {
       await _telephonyChannel.invokeMethod('showNotification', {
         'title': title,
         'message': message,
         ...? (id == null ? null : {'id': id}),
+        if (notificationId != null && notificationId.isNotEmpty) 'notificationId': notificationId,
       });
     } catch (e) {
       debugPrint('showSystemNotification failed: $e');
     }
   }
 
+  void _startNotificationSync() {
+    if (!Platform.isAndroid || !_isLoggedIn) return;
+    unawaited(_telephonyChannel.invokeMethod('startNotificationSync', {
+      'baseUrl': ApiService.baseUrl,
+    }).catchError((_) => null));
+    unawaited(_telephonyChannel.invokeMethod('ensureNotificationPermission').catchError((_) => null));
+  }
+
+  final Set<String> _shownNotificationIds = {};
+  bool _notificationsBaselineSet = false;
+
+  void _presentRealtimeAlert({
+    String? notifId,
+    required String title,
+    required String message,
+    required int fallbackId,
+  }) {
+    if (message.trim().isEmpty) return;
+    if (notifId != null && notifId.isNotEmpty) {
+      if (!_shownNotificationIds.add(notifId)) return;
+      if (_shownNotificationIds.length > 300) {
+        _shownNotificationIds.remove(_shownNotificationIds.first);
+      }
+    }
+    InAppPushBanner.showGlobal(title: title, message: message);
+    unawaited(showSystemNotification(
+      title: title,
+      message: message,
+      id: notifId != null && notifId.isNotEmpty ? (25000 + (notifId.hashCode & 0x7FFF)) : fallbackId,
+      notificationId: notifId,
+    ));
+  }
+
   // Realtime event handlers are methods (not closures): RealtimeService ignores a handler that is
   // already registered, so connecting again at every login never makes an alert show twice.
   void _onCallerInactivityAlert(dynamic data) {
     unawaited(fetchNotifications());
+    final notifMap = (data is Map && data['notification'] is Map)
+        ? Map<String, dynamic>.from(data['notification'] as Map)
+        : null;
+    final notifId = notifMap?['id']?.toString() ?? (data is Map ? data['id']?.toString() : null);
     final msg = (data is Map && data['message'] != null)
         ? data['message'].toString()
         : 'You have been inactive for 15 minutes without any call.';
-    InAppPushBanner.showGlobal(
+    _presentRealtimeAlert(
+      notifId: notifId,
       title: 'Inactivity Alert ⚠️',
       message: msg,
+      fallbackId: 9110,
     );
-    unawaited(showSystemNotification(
-      title: 'Inactivity Alert ⚠️',
-      message: msg,
-      id: 9110,
-    ));
   }
 
   void _onLeadNotification(dynamic data) {
     unawaited(fetchNotifications());
+    final notifId = data is Map ? (data['id']?.toString() ?? data['_id']?.toString()) : null;
     final title = (data is Map && data['title'] != null)
         ? '${data['title']} 📋'
         : 'Lead Updated 📋';
     final msg = (data is Map && data['message'] != null)
         ? data['message'].toString()
         : 'Lead status was changed.';
-    InAppPushBanner.showGlobal(
+    _presentRealtimeAlert(
+      notifId: notifId,
       title: title,
       message: msg,
+      fallbackId: 9111,
     );
-    unawaited(showSystemNotification(
+  }
+
+  void _onLeadReminder(dynamic data) {
+    unawaited(fetchNotifications());
+    final notifId = data is Map ? (data['id']?.toString() ?? data['_id']?.toString()) : null;
+    final title = (data is Map && data['title'] != null)
+        ? '⏰ ${data['title']}'
+        : '⏰ Lead Reminder';
+    final msg = (data is Map && data['message'] != null)
+        ? data['message'].toString()
+        : 'Lead follow-up reminder is due.';
+    _presentRealtimeAlert(
+      notifId: notifId,
       title: title,
       message: msg,
-      id: 9111,
-    ));
+      fallbackId: 9112,
+    );
   }
 
   void _onNotificationCreated(dynamic data) {
     unawaited(fetchNotifications());
     if (data is Map) {
+      final notifId = data['id']?.toString() ?? data['_id']?.toString();
       final title = data['title'] != null ? '${data['title']}' : 'New Alert 🔔';
       final msg = data['message'] != null ? '${data['message']}' : '';
       if (msg.isNotEmpty) {
-        InAppPushBanner.showGlobal(
+        _presentRealtimeAlert(
+          notifId: notifId,
           title: title,
           message: msg,
+          fallbackId: 9200 + (DateTime.now().millisecondsSinceEpoch % 10000),
         );
-        unawaited(showSystemNotification(
-          title: title,
-          message: msg,
-          id: 9200 + (DateTime.now().millisecondsSinceEpoch % 10000),
-        ));
       }
     }
   }
@@ -634,6 +685,7 @@ class TeleProvider extends ChangeNotifier {
 
     RealtimeService.on('callerInactivityAlert', _onCallerInactivityAlert);
     RealtimeService.on('leadNotification', _onLeadNotification);
+    RealtimeService.on('leadReminder', _onLeadReminder);
     RealtimeService.on('notificationCreated', _onNotificationCreated);
 
     RealtimeService.connect(_authToken, onReconnected: () {
@@ -1046,6 +1098,12 @@ class TeleProvider extends ChangeNotifier {
           if (_leadNotes.containsKey(bl.phone)) {
             bl.note = _leadNotes[bl.phone]!;
           }
+          if (_leadReminderOverrides.containsKey(bl.id)) {
+            bl.reminderAt = _leadReminderOverrides[bl.id];
+          }
+          if (_leadReminderReasons.containsKey(bl.id)) {
+            bl.reminderReason = _leadReminderReasons[bl.id]!;
+          }
 
             final existingIdx = _leads.indexWhere((l) =>
               l.id == bl.id || (l.id.startsWith('local_') && samePhone(l.phone, bl.phone)));
@@ -1150,6 +1208,24 @@ class TeleProvider extends ChangeNotifier {
               notif.isRead = true;
             }
             fresh.add(notif);
+          }
+        }
+        if (!_notificationsBaselineSet) {
+          _notificationsBaselineSet = true;
+          for (final n in fresh) {
+            if (n.id.isNotEmpty) _shownNotificationIds.add(n.id);
+          }
+        } else {
+          // Surface any brand-new unread notifications missed while socket was reconnecting
+          for (final n in fresh.reversed) {
+            if (!n.isRead && n.id.isNotEmpty && !_shownNotificationIds.contains(n.id)) {
+              _presentRealtimeAlert(
+                notifId: n.id,
+                title: n.title,
+                message: n.message,
+                fallbackId: 25000 + (n.id.hashCode & 0x7FFF),
+              );
+            }
           }
         }
         if (_notificationSignature(fresh) == _notificationSignature(_notifications)) return;
@@ -1324,6 +1400,14 @@ class TeleProvider extends ChangeNotifier {
     _recordings
       ..clear()
       ..addAll(recs);
+    notifyListeners();
+  }
+
+  @visibleForTesting
+  void debugSetLeads(List<LeadModel> leads) {
+    _leads
+      ..clear()
+      ..addAll(leads);
     notifyListeners();
   }
 
@@ -1761,12 +1845,16 @@ class TeleProvider extends ChangeNotifier {
     _leads.clear();
     _leadStatusOverrides.clear();
     _leadNotes.clear();
+    _leadReminderOverrides.clear();
+    _leadReminderReasons.clear();
     _crmContactNames.clear();
     _callbacks.clear();
     _recordings.clear();
     _notifications.clear();
     _unreadNotificationCount = 0;
     _readNotificationIds.clear();
+    _shownNotificationIds.clear();
+    _notificationsBaselineSet = false;
     _lastCallSyncAck = null;
     _lastCallSyncAt = null;
     _callSyncPending = false;
@@ -1808,6 +1896,9 @@ class TeleProvider extends ChangeNotifier {
     // queued stay on the device and upload when the same user signs in again.
     _pendingUploadCount = 0;
     _pushAutoRecordToNative();
+    if (Platform.isAndroid) {
+      unawaited(_telephonyChannel.invokeMethod('stopNotificationSync').catchError((_) => null));
+    }
     await _savePreferences();
     notifyListeners();
   }
@@ -1820,6 +1911,7 @@ class TeleProvider extends ChangeNotifier {
     _applyUserProfile(user);
     _isLoggedIn = true;
     _connectRealtime();
+    _startNotificationSync();
     _setupCompleted = true;
     _loginSessionTimestamp = DateTime.now();
     final prefs = await SharedPreferences.getInstance();
@@ -2434,6 +2526,8 @@ class TeleProvider extends ChangeNotifier {
   List<LeadModel> get leads => _leads;
   final Map<String, String> _leadStatusOverrides = {};
   final Map<String, String> _leadNotes = {};
+  final Map<String, DateTime?> _leadReminderOverrides = {};
+  final Map<String, String> _leadReminderReasons = {};
 
   void _syncLeadsFromCallLogs() {
     final Map<String, LeadModel> uniqueClients = {};
@@ -2582,6 +2676,9 @@ class TeleProvider extends ChangeNotifier {
     String? phone,
     String? name,
     String? note,
+    DateTime? reminderAt,
+    bool clearReminder = false,
+    String? reminderReason,
     bool logAttempt = false,
     bool scheduleDefaultCallback = true,
   }) async {
@@ -2599,6 +2696,15 @@ class TeleProvider extends ChangeNotifier {
       targetLead.status = newStatus;
       if (name != null && name.isNotEmpty) targetLead.name = name;
       if (note != null && note.isNotEmpty) targetLead.note = note;
+      if (clearReminder) {
+        targetLead.reminderAt = null;
+        targetLead.reminderReason = '';
+      } else if (reminderAt != null) {
+        targetLead.reminderAt = reminderAt;
+        if (reminderReason != null) targetLead.reminderReason = reminderReason;
+      } else if (reminderReason != null) {
+        targetLead.reminderReason = reminderReason;
+      }
       if (logAttempt) {
         targetLead.attempts += 1;
         targetLead.lastCallDate = DateTime.now();
@@ -2617,6 +2723,8 @@ class TeleProvider extends ChangeNotifier {
         note: note ?? '',
         assignedTo: _callerName,
         assignedCallerId: _currentUserId,
+        reminderAt: clearReminder ? null : reminderAt,
+        reminderReason: clearReminder ? '' : (reminderReason ?? ''),
       );
       _leads.insert(0, targetLead);
     }
@@ -2628,8 +2736,36 @@ class TeleProvider extends ChangeNotifier {
         _leadNotes[finalPhone] = note;
       }
     }
+    if (clearReminder) {
+      _leadReminderOverrides[targetLead.id] = null;
+      _leadReminderReasons[targetLead.id] = '';
+    } else if (reminderAt != null) {
+      _leadReminderOverrides[targetLead.id] = reminderAt;
+      if (reminderReason != null) _leadReminderReasons[targetLead.id] = reminderReason;
+    }
+
+    // Schedule or cancel local device reminder when the user explicitly picked/cleared a reminder date
+    final leadRemId = CallbackReminders.leadReminderIdFor(leadId: targetLead.id, phone: finalPhone);
+    if (clearReminder) {
+      CallbackReminders.cancel(leadRemId);
+    } else if (reminderAt != null && reminderAt.isAfter(DateTime.now())) {
+      final clientLabel = (targetLead.name.isNotEmpty && targetLead.name != 'Unknown') ? targetLead.name : finalPhone;
+      final reasonText = (reminderReason ?? note ?? '').trim().isNotEmpty
+          ? (reminderReason ?? note ?? '').trim()
+          : 'Status: ${targetLead.statusLabel}';
+      final dateText = DateFormat('d MMM, h:mm a').format(reminderAt);
+      CallbackReminders.cancel(leadRemId);
+      CallbackReminders.schedule(
+        id: leadRemId,
+        at: reminderAt,
+        title: CallbackReminders.leadTitleFor(name: clientLabel, phone: finalPhone),
+        body: CallbackReminders.leadBodyFor(clientName: clientLabel, dateLabel: dateText, reason: reasonText),
+      );
+    }
 
     if (scheduleDefaultCallback &&
+        reminderAt == null &&
+        !clearReminder &&
         (newStatus == LeadStatus.followUp ||
             newStatus == LeadStatus.newFollowUp ||
             newStatus == LeadStatus.renewalFollowUp ||
@@ -2662,6 +2798,9 @@ class TeleProvider extends ChangeNotifier {
         status: newStatus.name,
         notes: (note != null && note.isNotEmpty) ? note : null,
         logAttempt: logAttempt,
+        reminderAt: reminderAt,
+        clearReminder: clearReminder,
+        reminderReason: reminderReason,
       ));
     }
     return LeadSaveResult.localOnly;
@@ -2802,6 +2941,9 @@ class TeleProvider extends ChangeNotifier {
       status: e.leadStatus,
       notes: e.notes,
       logAttempt: e.logAttempt,
+      reminderAt: e.reminderAt,
+      clearReminder: e.clearReminder,
+      reminderReason: e.reminderReason,
     );
   }
 
@@ -2818,6 +2960,10 @@ class TeleProvider extends ChangeNotifier {
     if (notes != null && notes.isNotEmpty && _leadNotes[e.phone] == notes) {
       _leadNotes.remove(e.phone);
       changed = true;
+    }
+    if (e.leadId.isNotEmpty && (e.clearReminder || e.reminderAtMs != null)) {
+      _leadReminderOverrides.remove(e.leadId);
+      _leadReminderReasons.remove(e.leadId);
     }
     if (changed) _savePreferences();
     return changed;
@@ -3605,6 +3751,7 @@ class TeleProvider extends ChangeNotifier {
   void dispose() {
     RealtimeService.off('callerInactivityAlert', _onCallerInactivityAlert);
     RealtimeService.off('leadNotification', _onLeadNotification);
+    RealtimeService.off('leadReminder', _onLeadReminder);
     RealtimeService.off('notificationCreated', _onNotificationCreated);
     RealtimeService.disconnect();
     _sessionCallTimer?.cancel();

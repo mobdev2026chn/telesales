@@ -87,6 +87,8 @@ LeadModel leadFromJson(Map<String, dynamic> l) {
     dateAdded: created ?? epoch,
     assignedTo: asString(l['assignedCaller']),
     assignedCallerId: asString(l['assignedCallerId']),
+    reminderAt: parseServerDate(l['reminderAt']),
+    reminderReason: asString(l['reminderReason']),
   );
 }
 

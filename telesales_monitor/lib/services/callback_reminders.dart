@@ -31,6 +31,32 @@ class CallbackReminders {
     return n.isEmpty ? phone.trim() : '${phone.trim()} · $n';
   }
 
+  /// Stable reminder id for a lead status reminder.
+  static String leadReminderIdFor({required String leadId, required String phone}) {
+    final cleanId = leadId.trim();
+    if (cleanId.isNotEmpty && !cleanId.startsWith('local_')) return 'lead_$cleanId';
+    final last10 = last10Digits(phone);
+    return last10.isNotEmpty ? 'lead_p_$last10' : 'lead_${cleanId.isNotEmpty ? cleanId : DateTime.now().millisecondsSinceEpoch}';
+  }
+
+  static String leadTitleFor({required String name, required String phone}) {
+    final who = name.trim().isNotEmpty ? name.trim() : phone.trim();
+    return 'Lead Reminder: $who';
+  }
+
+  static String leadBodyFor({
+    required String clientName,
+    required String dateLabel,
+    required String reason,
+  }) {
+    final parts = <String>[
+      if (clientName.trim().isNotEmpty) 'Client: ${clientName.trim()}',
+      if (dateLabel.trim().isNotEmpty) 'Date: ${dateLabel.trim()}',
+      if (reason.trim().isNotEmpty) 'Reason: ${reason.trim()}',
+    ];
+    return parts.join(' · ');
+  }
+
   /// Schedules a reminder at [at]. Past times are skipped. Never blocks, never throws.
   static void schedule({
     required String id,

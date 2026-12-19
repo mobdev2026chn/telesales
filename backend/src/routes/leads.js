@@ -2,7 +2,7 @@
 const express = require('express');
 const Lead = require('../models/Lead');
 const Employee = require('../models/Employee');
-const { escapeRegex, last10, byIdQuery, serverError, parseLimit, exactNameRegex } = require('../utils/common');
+const { escapeRegex, last10, byIdQuery, serverError, parseLimit, exactNameRegex, parseDate } = require('../utils/common');
 const { resolveScope, leadQueryFor, ownerInScope, MANAGER_ROLES, findEmployeeByRef } = require('../services/scope');
 const { LEAD_STATUSES } = require('../services/matching');
 const { findLeadsByLast10 } = require('../services/callStats');
@@ -26,6 +26,9 @@ function toLeadDTO(l) {
     managerName: l.managerName || '',
     source: l.source || '',
     lastCallDate: l.lastCallDate || null,
+    reminderAt: l.reminderAt || null,
+    reminderReason: l.reminderReason || '',
+    reminderNotifiedAt: l.reminderNotifiedAt || null,
     createdAt: l.createdAt || null,
     updatedAt: l.updatedAt || null,
   };
@@ -33,6 +36,41 @@ function toLeadDTO(l) {
 
 const isManager = (req) => !!req.user && MANAGER_ROLES.includes(req.user.role);
 const cleanText = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+
+/**
+ * Applies reminderAt and reminderReason fields from a lead update payload.
+ * Returns { error, reminderUpdated } where reminderUpdated is true when a reminder date is newly set/changed.
+ */
+function applyLeadReminderFields(lead, body, user) {
+  const b = body || {};
+  let reminderUpdated = false;
+  if (b.reminderAt !== undefined) {
+    if (b.reminderAt === null || b.reminderAt === '') {
+      lead.reminderAt = null;
+      lead.reminderReason = '';
+      lead.reminderStatus = '';
+      lead.reminderNotifiedAt = null;
+    } else {
+      const parsedReminder = parseDate(b.reminderAt);
+      if (!parsedReminder) return { error: 'Invalid reminderAt date', reminderUpdated: false };
+      const prevMs = lead.reminderAt ? new Date(lead.reminderAt).getTime() : 0;
+      lead.reminderAt = parsedReminder;
+      lead.reminderStatus = lead.status;
+      lead.reminderSetById = user ? user.id : '';
+      lead.reminderSetByName = user ? user.name : '';
+      if (prevMs !== parsedReminder.getTime() || lead.reminderNotifiedAt) {
+        lead.reminderNotifiedAt = null;
+        reminderUpdated = true;
+      }
+    }
+  }
+  if (b.reminderReason !== undefined) {
+    lead.reminderReason = cleanText(String(b.reminderReason || ''), 500);
+  } else if (reminderUpdated && !lead.reminderReason && (b.notes !== undefined || b.note !== undefined)) {
+    lead.reminderReason = cleanText(String(b.notes !== undefined ? b.notes : b.note), 500);
+  }
+  return { error: null, reminderUpdated };
+}
 
 // Is this lead visible/editable for the requester?
 async function canTouchLead(req, lead, scope = null) {
@@ -410,6 +448,8 @@ router.put('/api/admin/leads/:id', async (req, res, next) => {
       }
     }
     if (b.notes !== undefined) lead.notes = cleanText(String(b.notes), 2000);
+    const { error: reminderErr, reminderUpdated } = applyLeadReminderFields(lead, b, req.user);
+    if (reminderErr) return res.status(400).json({ success: false, message: reminderErr });
     if (manager && b.name !== undefined) {
       const name = cleanText(String(b.name), 120);
       if (!name) return res.status(400).json({ success: false, message: 'name cannot be empty' });
@@ -426,13 +466,14 @@ router.put('/api/admin/leads/:id', async (req, res, next) => {
       lead.lastCallDate = new Date();
     }
     await lead.save();
-    if (statusChanged) {
+    if (statusChanged || reminderUpdated) {
       await sendLeadStatusChangeNotification({
         req,
         lead,
         oldStatus,
         newStatus: lead.status,
         user: req.user,
+        reminderUpdated,
       });
     }
     const dto = toLeadDTO(lead.toObject());
@@ -522,6 +563,8 @@ async function updateStatus(req, res) {
       statusChanged = true;
     }
     if (b.notes !== undefined || b.note !== undefined) lead.notes = cleanText(String(b.notes !== undefined ? b.notes : b.note), 2000);
+    const { error: reminderErr, reminderUpdated } = applyLeadReminderFields(lead, b, req.user);
+    if (reminderErr) return res.status(400).json({ success: false, message: reminderErr });
     if (b.name && isManager(req)) lead.name = cleanText(b.name, 120) || lead.name;
     if (b.callerName && isManager(req)) {
       const emp = await Employee.findOne({ name: exactNameRegex(b.callerName) }).lean();
@@ -531,13 +574,14 @@ async function updateStatus(req, res) {
       }
     }
     await lead.save();
-    if (statusChanged) {
+    if (statusChanged || reminderUpdated) {
       await sendLeadStatusChangeNotification({
         req,
         lead,
         oldStatus,
         newStatus: lead.status,
         user: req.user,
+        reminderUpdated,
       });
     }
     const dto = toLeadDTO(lead.toObject());

@@ -67,55 +67,53 @@ class TopHeader extends StatelessWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Notification Bell Button with Badge (Visible ONLY for Callers)
-            if (tele.currentRole == UserRole.caller) ...[
-              GestureDetector(
-                onTap: () {
-                  NotificationsSheet.show(context);
-                },
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Container(
-                      width: 30,
-                      height: 30,
-                      decoration: BoxDecoration(
-                        color: AppTheme.white,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: AppTheme.ink900, width: 1.5),
-                        boxShadow: AppTheme.neoShadowSm(color: AppTheme.ink900),
-                      ),
-                      child: const Icon(
-                        Icons.notifications_outlined,
-                        size: 16,
-                        color: AppTheme.ink900,
-                      ),
+            // Notification Bell Button with Badge (Visible for Callers & Team Leaders)
+            GestureDetector(
+              onTap: () {
+                NotificationsSheet.show(context);
+              },
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: AppTheme.white,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: AppTheme.ink900, width: 1.5),
+                      boxShadow: AppTheme.neoShadowSm(color: AppTheme.ink900),
                     ),
-                    if (unreadCount > 0)
-                      Positioned(
-                        top: -3,
-                        right: -3,
-                        child: Container(
-                          padding: const EdgeInsets.all(3),
-                          decoration: BoxDecoration(
-                            color: AppTheme.orangePill,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: AppTheme.white, width: 1.2),
-                          ),
-                          constraints: const BoxConstraints(minWidth: 15, minHeight: 15),
-                          child: Center(
-                            child: Text(
-                              '$unreadCount',
-                              style: AppTheme.label(size: 7.5, color: AppTheme.white),
-                            ),
+                    child: const Icon(
+                      Icons.notifications_outlined,
+                      size: 16,
+                      color: AppTheme.ink900,
+                    ),
+                  ),
+                  if (unreadCount > 0)
+                    Positioned(
+                      top: -3,
+                      right: -3,
+                      child: Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          color: AppTheme.orangePill,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: AppTheme.white, width: 1.2),
+                        ),
+                        constraints: const BoxConstraints(minWidth: 15, minHeight: 15),
+                        child: Center(
+                          child: Text(
+                            '$unreadCount',
+                            style: AppTheme.label(size: 7.5, color: AppTheme.white),
                           ),
                         ),
                       ),
-                  ],
-                ),
+                    ),
+                ],
               ),
-              const SizedBox(width: 5),
-            ],
+            ),
+            const SizedBox(width: 5),
 
             // SIM Filter Selector Pill (SIM 1 | SIM 2)
             Container(

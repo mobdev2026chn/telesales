@@ -33,6 +33,7 @@ const demoRoutes = require('./routes/demos');
 const { initializeRealtime } = require('./services/realtime');
 const { startInactivityChecker } = require('./services/inactivityAlerts');
 const { startAccountInactivityChecker } = require('./services/accountInactivity');
+const { startLeadReminderChecker } = require('./services/leadReminders');
 
 // Connect to MongoDB, then create the first admin if (and only if) there is none
 connectDB().then((connected) => {
@@ -215,6 +216,7 @@ app.set('io', io);
 initializeRealtime(io);
 startInactivityChecker(io);
 startAccountInactivityChecker(io);
+startLeadReminderChecker(io);
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`Telesales Backend API running on ${PORT}`);
